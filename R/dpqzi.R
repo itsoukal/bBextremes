@@ -11,6 +11,8 @@
 #' @param Distr The name (as a function) of the continuous distribution model.
 #' @param p0 A single probability of zero values in \code{[0, 1]}.
 #' @param ... Additional named arguments containing the continuous distribution parameters
+#' @param lower.tail If \code{TRUE}, use the cumulative probability
+#'   \code{P(X <= q)}; otherwise use the exceedance probability \code{P(X > q)}.
 #'
 #' @name zi
 #' @aliases zi
@@ -56,8 +58,26 @@ dzi <- function(x, Distr, p0, ...) {
 #' @rdname zi
 #' @export
 
-pzi <- function(q, Distr, p0, ...) {
+pzi <- function(q, Distr, p0, ..., lower.tail = TRUE) {
   validate_p0(p0)
+  if (!lower.tail) {
+    y <- rep(1, length(q))
+    y[is.na(q)] <- q[is.na(q)]
+    y[which(q == 0)] <- 1 - p0
+    positive <- which(q > 0)
+    if (p0 == 1) {
+      y[positive] <- 0
+    } else if (length(positive)) {
+      vectorized <- list(pgamma, pexp, pweibull, plnorm, punif)
+      wet <- if ("lower.tail" %in% names(formals(Distr))) {
+        zi_eval(q[positive], Distr, vectorized, ..., lower.tail = FALSE)
+      } else {
+        1 - zi_eval(q[positive], Distr, vectorized, ...)
+      }
+      y[positive] <- (1 - p0) * wet
+    }
+    return(y)
+  }
   y <- rep(0, length(q))
   y[is.na(q)] <- q[is.na(q)]
   y[which(q == 0)] <- p0
@@ -75,7 +95,7 @@ pzi <- function(q, Distr, p0, ...) {
 #' @rdname zi
 #' @export
 
-qzi <- function(p, Distr, p0, ...) {
+qzi <- function(p, Distr, p0, ..., lower.tail = TRUE) {
   validate_p0(p0)
   y <- rep(0, length(p))
   y[is.na(p)] <- p[is.na(p)]
@@ -83,6 +103,25 @@ qzi <- function(p, Distr, p0, ...) {
   if (length(invalid)) {
     y[invalid] <- NaN
     warning("NaNs produced")
+  }
+  if (!lower.tail) {
+    wet <- which((p < 1 - p0 | (p == 1 & p0 == 0)) & p >= 0)
+    if (length(wet)) {
+      tail <- p[wet] / (1 - p0)
+      vectorized <- list(qgamma, qexp, qweibull, qlnorm, qunif)
+      if ("lower.tail" %in% names(formals(Distr))) {
+        y[wet] <- zi_eval(tail, Distr, vectorized, ..., lower.tail = FALSE)
+      } else {
+        prob <- 1 - tail
+        unresolved <- which(prob == 1 & tail > 0)
+        if (length(unresolved)) {
+          warning("The wet-component quantile needs an upper-tail argument to resolve some probabilities.")
+          prob[unresolved] <- NA_real_
+        }
+        y[wet] <- zi_eval(prob, Distr, vectorized, ...)
+      }
+    }
+    return(y)
   }
   wet <- which((p > p0 | (p == 0 & p0 == 0)) & p <= 1)
   if (length(wet)) {

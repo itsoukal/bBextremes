@@ -17,7 +17,8 @@
 #' @param fft Use FFT-based Gaussian simulation. The default, \code{NULL},
 #' selects FFT for series of at least 2048 observations. The
 #' Durbin--Levinson method is used when the circulant embedding fails or
-#' when \code{fft = FALSE}.
+#' when \code{fft = FALSE}. Singular Gaussian ACFs can use a matrix
+#' factorization if the recursion fails.
 #' @param ... Additional arguments for \code{NatafInvD()}, such as \code{K}
 #' and \code{M} for the Hermite method.
 #' @param fit A calibration returned by \code{fitSimsuperG()}. Supply
@@ -68,7 +69,7 @@ simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "auto",
   } else {
     if (is.null(fft)) fft <- length(acfz) >= 2048L
     Z <- tryCatch(
-      SuperGauss::rnormtz(n = n, acf = acfz, fft = fft),
+      SuperGauss::rnormtz(n = n, acf = acfz, fft = fft, tol = 64 * .Machine$double.eps),
       error = function(error) {
         if (!fft || !startsWith(conditionMessage(error),
                                "toeplitz(acf) does not embed directly")) stop(error)
@@ -77,7 +78,8 @@ simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "auto",
     )
   }
   if (any(!is.finite(Z))) {
-    stop("The fitted Gaussian ACF could not generate a finite realization.")
+    factor <- gaussian_matrix_factor(acfz)
+    Z <- factor %*% matrix(rnorm(length(acfz) * n), nrow = length(acfz))
   }
   Z <- matrix(Z, nrow = length(acfz), ncol = n)
   transform <- Z
@@ -90,8 +92,8 @@ simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "auto",
   }
   U <- normal_probabilities(transform)
   X <- qFX(as.vector(U), fit$dist, fit$params)
-  if (length(X) != length(Z)) {
-    stop("The marginal quantile function must return one value per probability.")
+  if (!is.numeric(X) || length(X) != length(Z) || any(!is.finite(X))) {
+    stop("The marginal quantile function must return one finite numeric value per probability.")
   }
   if (n == 1L) {
     Z <- as.vector(Z)

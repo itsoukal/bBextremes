@@ -21,6 +21,7 @@
 #' @param ... Additional named arguments for the selected "NatafIntMethod" method.
 #'
 #' @note Avoid the use of the "GH" method (i.e., NatafIntMethod='GH'), when the marginals are discrete.
+#' Pearson correlation calibration requires finite, positive marginal variances.
 #' @return A list with the sampled correlation pairs (\code{dfnataf}), the
 #' Gaussian equivalents (\code{rzEq}), and the largest attainable marginal
 #' correlation (\code{rxmax}). A parametric fit also returns \code{fitpars}.
@@ -52,12 +53,24 @@ NatafInvD <- function(targetrho, fx, fy, paramlistfx, paramlistfy,
   }
   if (method == "Hermite") {
     identical_margins <- identical(fx, fy) && identical(paramlistfx, paramlistfy)
-    active <- which(!is.na(targetrho) & !(identical_margins & targetrho == 1))
-    targets <- if (length(active)) targetrho[active] else 0
+    antipodal <- which(targetrho == -1)
+    if (length(antipodal)) {
+      # Truncating the Hermite series can move a perfect negative endpoint
+      # just inside the attainable range. Check it by direct quadrature.
+      minimum <- tryCatch(NatafGH(-1, fx, fy, paramlistfx, paramlistfy),
+                          error = function(error) NA_real_)
+      if (!isTRUE(abs(minimum + 1) <= 1e-12)) antipodal <- integer()
+    }
+    active <- setdiff(which(!is.na(targetrho) & !(identical_margins & targetrho == 1)),
+                      antipodal)
+    targets <- targetrho[active]
+    if (length(antipodal) && !any(targets < 0)) targets <- c(targets, -0.5)
+    if (!length(targets)) targets <- 0
     fit <- anySim::NatafInvD(targets, fx, fy, paramlistfx, paramlistfy,
                               NatafIntMethod = "Hermite", ...)
     equivalent <- targetrho
-    if (length(active)) equivalent[active] <- fit$rzEq
+    equivalent[active] <- fit$rzEq[seq_along(active)]
+    if (length(antipodal)) fit$dfnataf$rx[fit$dfnataf$rz == -1] <- -1
     maximum <- if (identical_margins) 1 else fit$rxRange[2L]
     return(list(dfnataf = fit$dfnataf, rzEq = equivalent, rxmax = maximum))
   }
@@ -92,7 +105,7 @@ NatafInvD <- function(targetrho, fx, fy, paramlistfx, paramlistfy,
     rxmax <- 1
     rx[rz == 1] <- 1
   }
-  rx[abs(rx + 1) < 16 * .Machine$double.eps] <- -1
+  rx[rz == -1 & abs(rx + 1) <= 1e-12] <- -1
   dfnataf <- data.frame(rz = rz, rx = rx)
   if (polydeg > 0 || rmin < 0) {
     x <- rz

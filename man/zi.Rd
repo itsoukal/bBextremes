@@ -10,9 +10,9 @@
 \usage{
 dzi(x, Distr, p0, ...)
 
-pzi(q, Distr, p0, ...)
+pzi(q, Distr, p0, ..., lower.tail = TRUE)
 
-qzi(p, Distr, p0, ...)
+qzi(p, Distr, p0, ..., lower.tail = TRUE)
 
 rzi(n, Distr, p0, ...)
 }
@@ -24,6 +24,9 @@ rzi(n, Distr, p0, ...)
 \item{p0}{A single probability of zero values in \code{[0, 1]}.}
 
 \item{...}{Additional named arguments containing the continuous distribution parameters}
+
+\item{lower.tail}{If \code{TRUE}, use the cumulative probability
+\code{P(X <= q)}; otherwise use the exceedance probability \code{P(X > q)}.}
 
 \item{p}{Vector of probabilities.}
 

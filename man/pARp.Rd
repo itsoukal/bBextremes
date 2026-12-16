@@ -24,7 +24,9 @@ pARp(q, dist, params, ACSn, k, p, fast = 0)
 \value{
 Vector of block-maximum CDF probabilities from the beta-binomial
 and order-\code{p} Markov approximations. The block length must be at least
-\code{p}.
+\code{p}. Returns \code{NA} with a warning at thresholds where the
+short-block approximations imply an invalid conditional probability.
+Use \code{pcopmax()} to evaluate those thresholds under the Gaussian copula.
 }
 \description{
 Distribution of extremes (maxima) of a stochastic process with AR(p) autocorrelation structure and any marginal distribution

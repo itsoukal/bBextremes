@@ -18,7 +18,7 @@ pAR1 <- function(q, dist, params, rhoz, k) {
       abs(rhoz) > 1) {
     stop("rhoz must be a single correlation in [-1, 1].")
   }
-  u <- marginal_probabilities(q, dist, params)
+  u <- marginal_probabilities(q, dist, params, parent.frame())
   if (k == 1L || rhoz == 1) return(u)
   if (rhoz == 0) return(u^k)
   if (rhoz == -1) return(pmax(0, 2 * u - 1))

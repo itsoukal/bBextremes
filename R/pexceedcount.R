@@ -41,7 +41,7 @@ pexceedcount <- function(q, dist, params, ACSn, min_count = 1L,
   }
   if (method == "beta-binomial") validate_fast(fast)
 
-  u <- marginal_probabilities(q, dist, params)
+  u <- marginal_probabilities(q, dist, params, parent.frame())
   interior <- which(u > 0 & u < 1)
   feasible <- which(min_count >= 1 & min_count <= k)
   result <- matrix(NA_real_, nrow = length(u), ncol = length(min_count),
@@ -73,7 +73,7 @@ pexceedcount <- function(q, dist, params, ACSn, min_count = 1L,
 
 beta_binomial_count_tail <- function(u, rho, k, counts) {
   if (is.na(rho) || rho < 0) return(rep(NA_real_, length(counts)))
-  if (rho == 0) return(pbinom(counts - 1, k, 1 - u, lower.tail = FALSE))
+  if (rho == 0) return(pbinom(k - counts, k, u))
   if (rho == 1) return(rep(1 - u, length(counts)))
 
   log_zero <- beta_binomial_log_zero(log(u), 1 - u, rho, seq_len(k - 1L))

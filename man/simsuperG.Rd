@@ -55,7 +55,8 @@ transformation. The default uses the standard normal CDF directly.}
 \item{fft}{Use FFT-based Gaussian simulation. The default, \code{NULL},
 selects FFT for series of at least 2048 observations. The
 Durbin--Levinson method is used when the circulant embedding fails or
-when \code{fft = FALSE}.}
+when \code{fft = FALSE}. Singular Gaussian ACFs can use a matrix
+factorization if the recursion fails.}
 
 \item{...}{Additional arguments for \code{NatafInvD()}, such as \code{K}
 and \code{M} for the Hermite method.}

@@ -9,7 +9,7 @@ qmaxiid(Rp, QFX, k, ...)
 \arguments{
 \item{Rp}{Vector of return periods in blocks, at least 1.}
 
-\item{QFX}{the quantile function of distribution of the parent process}
+\item{QFX}{Marginal quantile function or its name, as in \code{qFX}.}
 
 \item{k}{a scalar denoting the length of block (e.g., 365 for 1 year, in the case of a daily parent process)}
 

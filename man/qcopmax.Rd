@@ -54,7 +54,8 @@ with a warning when it encounters a negative mean indicator correlation
 while bracketing or solving for a level.
 For \code{qcopmax(diagnostics = TRUE)}, \code{estimate} gives the return level
 and \code{method} gives the calculation used. Integration reports the
-absolute probability error at the solved level where available.
+integrator's estimated absolute probability error at the solved level
+where available.
 Simulation reports \code{expected_exceedances} and an order-statistic interval
 for the return level in \code{lower} and \code{upper}. The interval can reach a
 marginal endpoint at low simulation sizes. These intervals describe

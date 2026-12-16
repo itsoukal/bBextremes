@@ -9,7 +9,7 @@ pmaxiid(q, FX, k, asRP = 0, ...)
 \arguments{
 \item{q}{Vector of block-maximum thresholds.}
 
-\item{FX}{the cumulative distribution function of distribution of the parent process}
+\item{FX}{Marginal CDF function or its name, as in \code{pFX}.}
 
 \item{k}{a scalar denoting the length of block (e.g., 365 for 1 year, in the case of a daily parent process)}
 

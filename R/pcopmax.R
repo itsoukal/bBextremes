@@ -49,7 +49,7 @@ pcopmax <- function(q, dist, params, ACSn, method = c("integration", "simulation
   if (method == "simulation" && (!is_whole_number(nsim, 1) || nsim > 2^53)) {
     stop("nsim must be a positive integer no greater than 2^53.")
   }
-  u <- marginal_probabilities(q, dist, params)
+  u <- marginal_probabilities(q, dist, params, parent.frame())
   interior <- which(u > 0 & u < 1)
   if (!diagnostics && !length(interior)) return(u)
   endpoints <- which(u == 0 | u == 1)
@@ -114,10 +114,12 @@ integrate_copula_maxima <- function(u, acf, rho, algorithm, inversion = NULL, de
   route <- NA_character_
   if (is.null(algorithm)) {
     if (!is.na(rho) && abs(rho) <= 0.95) {
-      estimate <- ar1_copula_diagonal(z, rho, k)
+      estimate <- ar1_copula_diagonal(z, rho, k,
+                                      relative_lower = isTRUE(inversion$relative_lower))
       route <- "AR(1) quadrature"
     } else if (acf[2L] > 0 && all(acf[-1L] == acf[2L])) {
-      estimate <- equicorrelated_copula_diagonal(z, acf[2L], k, details)
+      estimate <- equicorrelated_copula_diagonal(z, acf[2L], k, details,
+                                                 abs.tol = inversion$lower_abstol)
       route <- "equicorrelation quadrature"
     } else {
       estimate <- interleaved_copula_diagonal(u, acf)
@@ -149,14 +151,12 @@ integrate_copula_maxima <- function(u, acf, rho, algorithm, inversion = NULL, de
     estimate[remaining] <- vapply(remaining, function(i) {
       fit <- mvtnorm::pmvnorm(upper = rep(z[i], k), corr = correlation,
                               algorithm = algorithm,
-                              keepAttr = !is.null(inversion) || !is.null(details),
+                              keepAttr = !is.null(details),
                               seed = inversion$seed)
-      error <- attr(fit, "error")
-      if (!is.null(inversion)) {
-        # Deterministic algorithms may supply no error estimate.
-        if (length(error) && !is.na(error)) inversion$error <- error
+      if (!is.null(details)) {
+        error <- attr(fit, "error")
+        if (length(error)) details$error[i] <- error
       }
-      if (!is.null(details) && length(error)) details$error[i] <- error
       as.numeric(fit)
     }, numeric(1L))
   }
@@ -196,7 +196,7 @@ interleaved_copula_diagonal <- function(u, acf) {
   product
 }
 
-ar1_copula_diagonal <- function(z, rho, k, tail_reltol = NULL) {
+ar1_copula_diagonal <- function(z, rho, k, tail_reltol = NULL, relative_lower = FALSE) {
   estimate <- rep(NA_real_, length(z))
   remaining <- seq_along(z)
   previous <- rep(NA_real_, length(z))
@@ -204,7 +204,7 @@ ar1_copula_diagonal <- function(z, rho, k, tail_reltol = NULL) {
   for (nodes in c(32L, 64L, 96L, 128L, 160L)) {
     rule <- pracma::gaussLegendre(nodes, 0, 1)
     current <- vapply(z[remaining], function(level) {
-      lower <- min(-10, level - 4)
+      lower <- if (relative_lower) min(-12, level - 6) else min(-10, level - 4)
       x <- lower + (level - lower) * rule$x
       w <- (level - lower) * rule$w
       log_density <- dnorm(x, log = TRUE)
@@ -219,7 +219,7 @@ ar1_copula_diagonal <- function(z, rho, k, tail_reltol = NULL) {
       sum(coefficients^2 * spectral$values^(k - 1))
     }, numeric(1L))
     tail <- pmax(0, pmin(current, 1 - current))
-    tolerance <- 1e-10 + 1e-8 * tail
+    tolerance <- if (relative_lower) 1e-8 * abs(current) else 1e-10 + 1e-8 * tail
     if (!is.null(tail_reltol)) {
       tolerance <- tail_reltol * tail
       omitted_mass <- k * pnorm(pmin(-10, z[remaining] - 4))
@@ -238,12 +238,13 @@ ar1_copula_diagonal <- function(z, rho, k, tail_reltol = NULL) {
   estimate
 }
 
-equicorrelated_copula_diagonal <- function(z, rho, k, details = NULL) {
+equicorrelated_copula_diagonal <- function(z, rho, k, details = NULL, abs.tol = NULL) {
+  if (is.null(abs.tol)) abs.tol <- 1e-10
   vapply(seq_along(z), function(i) {
     level <- z[i]
     fit <- integrate(function(x) {
       dnorm(x) * exp(k * pnorm((level - sqrt(rho) * x) / sqrt(1 - rho), log.p = TRUE))
-    }, -Inf, Inf, rel.tol = 1e-8, abs.tol = 1e-10, stop.on.error = FALSE)
+    }, -Inf, Inf, rel.tol = 1e-8, abs.tol = abs.tol, stop.on.error = FALSE)
     if (fit$message != "OK") return(NA_real_)
     if (!is.null(details)) details$error[i] <- fit$abs.error
     fit$value
@@ -256,7 +257,8 @@ gaussian_cholesky <- function(correlation) {
 
 gaussian_eigen <- function(correlation) {
   spectral <- eigen(correlation, symmetric = TRUE)
-  if (min(spectral$values) < -1e-8) {
+  tolerance <- 64 * .Machine$double.eps * max(abs(spectral$values))
+  if (min(spectral$values) < -tolerance) {
     stop("ACSn does not define a positive semidefinite correlation matrix.")
   }
   spectral
@@ -274,14 +276,43 @@ normal_pair_cdf <- function(p, rho) {
   regular <- which(rho != 0 & abs(rho) < 1 & p > 0 & p < 1)
   if (length(regular)) {
     z <- qnorm(p[regular])
-    joint <- pbivnorm::pbivnorm(z, z, rho[regular])
+    joint <- gaussian_pair_joint(z, rho[regular])
     result[regular] <- pmin(p[regular], pmax(lower[regular], joint))
   }
   result
 }
 
-marginal_probabilities <- function(q, dist, params) {
-  u <- pFX(q, dist, params)
+gaussian_pair_joint <- function(z, rho) {
+  result <- pbivnorm::pbivnorm(z, z, rho)
+  # In the negative-correlation lower tail, the ordinary formula can
+  # subtract quantities many orders of magnitude larger than the answer.
+  negative <- which(z < 0 & rho < 0)
+  lower <- negative[-rho[negative] * z[negative]^2 / (1 + rho[negative]) > 8]
+  log_underflow <- log(.Machine$double.xmin) + log(.Machine$double.eps / 2)
+  for (i in lower) {
+    level <- z[i]
+    r <- rho[i]
+    sd <- sqrt((1 - r) * (1 + r))
+    intercept <- level * (1 - r) / sd
+    slope <- -r / sd
+    step <- 1 / max(1, -level, slope * max(1, -intercept))
+    log_conditional <- pnorm(intercept, log.p = TRUE)
+    if (pnorm(level, log.p = TRUE) + log_conditional < log_underflow) {
+      result[i] <- 0
+      next
+    }
+    integral <- integrate(function(t) {
+      delta <- t * step
+      exp(delta * (level - delta / 2) +
+            pnorm(intercept - slope * delta, log.p = TRUE) - log_conditional)
+    }, 0, Inf, rel.tol = 1e-9, abs.tol = 0)$value
+    result[i] <- exp(dnorm(level, log = TRUE) + log_conditional + log(step) + log(integral))
+  }
+  result
+}
+
+marginal_probabilities <- function(q, dist, params, envir) {
+  u <- pFX(q, resolve_cdf(dist, envir), params)
   if (!is.numeric(u) || length(u) != length(q) || any(u < 0 | u > 1, na.rm = TRUE)) {
     stop("The marginal CDF must return one probability in [0, 1] per threshold.")
   }

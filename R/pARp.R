@@ -10,7 +10,9 @@
 #'
 #' @return Vector of block-maximum CDF probabilities from the beta-binomial
 #' and order-\code{p} Markov approximations. The block length must be at least
-#' \code{p}.
+#' \code{p}. Returns \code{NA} with a warning at thresholds where the
+#' short-block approximations imply an invalid conditional probability.
+#' Use \code{pcopmax()} to evaluate those thresholds under the Gaussian copula.
 #' @export
 #'
 #' @examples
@@ -25,15 +27,21 @@ pARp <- function(q, dist, params, ACSn, k, p, fast = 0) {
   if (length(ACSn) < required) {
     stop("ACSn must include lag zero and at least ", required - 1, " further lags.")
   }
-  u <- marginal_probabilities(q, dist, params)
+  u <- marginal_probabilities(q, dist, params, parent.frame())
   acf <- ACSn[seq_len(required)]
   if (k == required) return(beta_binomial_max_cdf(u, acf, fast)$Pnew)
   correlations <- beta_binomial_correlations(u, acf, fast, c(required, p))
   upper <- beta_binomial_probability(u, correlations[, 1L], required)
   lower <- beta_binomial_probability(u, correlations[, 2L], p)
-  active <- which(lower > 0)
-  upper[active] <- lower[active] * (upper[active] / lower[active])^(k - p)
-  upper[which(lower == 0)] <- 0
+  active <- which(lower > 0 & !is.na(upper))
+  conditional <- upper[active] / lower[active]
+  invalid <- c(active[conditional > 1 + 8 * .Machine$double.eps], which(lower == 0 & upper > 0))
+  upper[active] <- lower[active] * pmin(1, conditional)^(k - p)
+  upper[which(lower == 0 & !is.na(upper))] <- 0
   upper[is.na(lower)] <- lower[is.na(lower)]
+  if (length(invalid)) {
+    upper[invalid] <- NA_real_
+    warning("The short-block approximations imply an invalid conditional probability. See pcopmax().")
+  }
   upper
 }

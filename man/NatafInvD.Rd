@@ -53,6 +53,7 @@ Direct estimation of equivalent correlation coefficients (i.e., in the Gaussian 
 }
 \note{
 Avoid the use of the "GH" method (i.e., NatafIntMethod='GH'), when the marginals are discrete.
+Pearson correlation calibration requires finite, positive marginal variances.
 }
 \examples{
 NatafInvD(c(-0.2, 0, 0.6), "qnorm", "qnorm", list(), list())

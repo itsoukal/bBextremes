@@ -22,10 +22,14 @@ for (fast in 0:2) {
     k <- p + 8L
     expected <- batch(u, acf[seq_len(p + 1L)])$Pnew
     lower <- batch(u, acf[seq_len(p)])$Pnew
-    active <- which(lower > 0)
-    expected[active] <- lower[active] * (expected[active] / lower[active])^(k - p)
-    expected[which(lower == 0)] <- 0
+    active <- which(lower > 0 & !is.na(expected))
+    conditional <- expected[active] / lower[active]
+    invalid <- c(active[conditional > 1 + 8 * .Machine$double.eps],
+                 which(lower == 0 & expected > 0))
+    expected[active] <- lower[active] * pmin(1, conditional)^(k - p)
+    expected[which(lower == 0 & !is.na(expected))] <- 0
     expected[is.na(lower)] <- lower[is.na(lower)]
+    expected[invalid] <- NA_real_
     actual <- suppressWarnings(pARp(u, probability_cdf, list(), acf, k, p, fast))
     stopifnot(identical(actual, expected))
   }

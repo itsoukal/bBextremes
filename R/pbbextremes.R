@@ -19,7 +19,7 @@
 pbbextremes <- function(q, dist, params, ACSn, fast = 0) {
   ACSn <- validate_acf(ACSn, "ACSn")
   validate_fast(fast)
-  beta_binomial_max_cdf(marginal_probabilities(q, dist, params), ACSn, fast)
+  beta_binomial_max_cdf(marginal_probabilities(q, dist, params, parent.frame()), ACSn, fast)
 }
 
 beta_binomial_max_cdf <- function(u, acf, fast) {
@@ -52,6 +52,7 @@ beta_binomial_correlations <- function(u, acf, fast, sizes) {
   cols <- useful[needed]
   weights <- Map(function(lag, k) 2 * (1 - lag / k) / (k - 1), lags, sizes[cols])
   rho <- acf[seq_len(max(sizes[cols]))][-1L]
+  signed <- any(rho < 0) && any(rho > 0)
   tail <- pmin(u[interior], 1 - u[interior])
   thresholds <- unique(tail)
   means <- matrix(0, nrow = length(thresholds), ncol = length(cols))
@@ -62,11 +63,16 @@ beta_binomial_correlations <- function(u, acf, fast, sizes) {
     grid <- threshold_correlation_grid(thresholds[rows], rho, fast)
     for (j in seq_along(cols)) {
       prefix <- if (length(lags[[j]]) == length(rho)) grid else grid[lags[[j]], , drop = FALSE]
-      means[rows, j] <- colSums(prefix * weights[[j]])
+      weighted <- prefix * weights[[j]]
+      total <- colSums(weighted)
+      if (signed) {
+        roundoff <- 8 * .Machine$double.eps * colSums(abs(weighted))
+        total[abs(total) <= roundoff] <- 0
+      }
+      means[rows, j] <- total
     }
   }
 
-  means[abs(means) < 8 * .Machine$double.eps] <- 0
   means[means > 1] <- 1
   result[interior, cols] <- means[match(tail, thresholds), , drop = FALSE]
   result
@@ -86,7 +92,7 @@ threshold_correlation_grid <- function(p, rho, fast) {
     probability <- rep(p, each = length(regular))
     z <- rep(qnorm(p), each = length(regular))
     correlations <- rep(rho[regular], times = length(p))
-    joint <- pmin(probability, pmax(0, pbivnorm::pbivnorm(z, z, correlations)))
+    joint <- pmin(probability, pmax(0, gaussian_pair_joint(z, correlations)))
     correlation <- (joint / probability - probability) / (1 - probability)
     result[regular, ] <- sign(correlations) * pmax(0, sign(correlations) * correlation)
   }
@@ -114,6 +120,12 @@ beta_binomial_probability <- function(u, correlations, k) {
 
 beta_binomial_log_zero <- function(log_u, tail, rho, lag) {
   # Conditional probability of an exceedance given the earlier non-exceedances.
-  exceedance <- tail * (1 - rho) / (1 - rho + lag * rho)
-  log_u + sum(log1p(-exceedance))
+  prior <- lag * rho
+  denominator <- 1 - rho + prior
+  exceedance <- tail * (1 - rho) / denominator
+  # Form the small non-exceedance probability directly to avoid cancellation.
+  direct <- which(exceedance > 0.5)
+  log_factors <- log1p(-exceedance)
+  log_factors[direct] <- log((exp(log_u) * (1 - rho) + prior[direct]) / denominator[direct])
+  log_u + sum(log_factors)
 }

@@ -10,7 +10,7 @@ pFX(q, FX, PFX)
 \item{q}{vector of quantiles}
 
 \item{FX}{A CDF function or its name, such as \code{"pgamma"}.
-A related quantile name such as \code{"qgamma"} also works.}
+A related distribution function name such as \code{"qgamma"} also works.}
 
 \item{PFX}{A list of arguments for the CDF.}
 }

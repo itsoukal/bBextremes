@@ -9,9 +9,9 @@ simsuperG(
   ACF,
   dist,
   params,
-  NatafIntMethod = "GH",
+  NatafIntMethod = "auto",
   NoEval = 9,
-  polydeg = 0,
+  polydeg = if (NatafIntMethod == "auto") min(3, NoEval - 1) else 0,
   stand = 0,
   fft = NULL,
   ...
@@ -26,11 +26,15 @@ simsuperG(
 
 \item{params}{A named list with the parameters of the target distribution.}
 
-\item{NatafIntMethod}{Nataf integration method. See \code{NatafInvD}.}
+\item{NatafIntMethod}{Nataf integration method. By default uses Hermite
+with anySim and Gauss--Hermite quadrature otherwise. See \code{NatafInvD}.}
 
 \item{NoEval}{A scalar indicating (default: 9) the number of evaluation points for the integration methods.}
 
-\item{polydeg}{A scalar indicating the order of the fitted polynomial. If polydeg=0, then another curve is fitted.}
+\item{polydeg}{Order of the polynomial fit for quadrature-based methods.
+For the automatic method, the default is 3 or \code{NoEval - 1}, whichever
+is smaller. An explicit \code{"GH"}, \code{"Int"}, or \code{"MC"} uses the
+two-parameter fit (order 0) by default.}
 
 \item{stand}{If \code{TRUE}, center and scale each Gaussian realization
 by its sample mean and standard deviation before applying the marginal
@@ -55,5 +59,5 @@ realizations, \code{Z} and \code{U} have one column per realization and
 Fast simulation of stationary univariate processes with any marginal distribution and autocorrelation structure
 }
 \examples{
-simsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list(), polydeg = 1)
+simsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list())
 }

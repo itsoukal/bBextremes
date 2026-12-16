@@ -8,10 +8,13 @@
 #' @param paramlistfx A named list with the parameters of the distribution.
 #' @param paramlistfy A named list with parameters of the distribution.
 #' @param NoEval Number of points in the calibration grid (default: 19).
-#' @param NatafIntMethod Integration method, one of \code{"GH"}, \code{"Int"},
-#' \code{"MC"}, or \code{"Hermite"}. The last three require the optional anySim
-#' package. The Hermite series directly inverts the correlation curve, so
-#' \code{NoEval} and \code{polydeg} do not apply.
+#' @param NatafIntMethod The default, \code{"auto"}, uses the exact identity
+#' for Gaussian marginals, the Hermite series when anySim 0.13.0 or later is
+#' available, and Gauss--Hermite quadrature otherwise. Select
+#' \code{"Hermite"}, \code{"GH"}, \code{"Int"}, or
+#' \code{"MC"} explicitly to fix the method across installations.
+#' \code{"Hermite"}, \code{"Int"}, and \code{"MC"} require anySim.
+#' \code{NoEval} and \code{polydeg} do not apply to the Hermite series.
 #' @param polydeg Order of the fitted polynomial. Values from -4 through 0
 #' select the parametric curves for nonnegative targets. For signed targets
 #' with a nonpositive order, the sampled correlation curve is interpolated.
@@ -25,15 +28,27 @@
 #' @export
 #'
 #' @examples
-#' NatafInvD(c(-0.2, 0, 0.6), "qnorm", "qnorm", list(), list(), polydeg = 1)
+#' NatafInvD(c(-0.2, 0, 0.6), "qnorm", "qnorm", list(), list())
 NatafInvD <- function(targetrho, fx, fy, paramlistfx, paramlistfy,
-                      NatafIntMethod = "GH", NoEval = 19, polydeg = 8, ...) {
+                      NatafIntMethod = "auto", NoEval = 19, polydeg = 8, ...) {
   if (!is.numeric(targetrho) || any(abs(targetrho) > 1, na.rm = TRUE)) {
     stop("targetrho must contain correlations in [-1, 1].")
   }
-  method <- match.arg(NatafIntMethod, c("GH", "Int", "MC", "Hermite"))
-  if (method != "GH" && !requireNamespace("anySim", quietly = TRUE)) {
-    stop("The Int, MC, and Hermite methods require the optional anySim package.")
+  method <- match.arg(NatafIntMethod, c("auto", "GH", "Int", "MC", "Hermite"))
+  if (method == "auto" && normal_marginal(fx, paramlistfx) &&
+      normal_marginal(fy, paramlistfy)) {
+    points <- c(-1, 0, 1)
+    return(list(dfnataf = data.frame(rz = points, rx = points),
+                rzEq = targetrho, rxmax = 1))
+  }
+  if (method != "GH") {
+    has_anysim <- requireNamespace("anySim", quietly = TRUE) &&
+      utils::packageVersion("anySim") >= "0.13.0"
+    if (method == "auto") {
+      method <- if (has_anysim) "Hermite" else "GH"
+    } else if (!has_anysim) {
+      stop("The Int, MC, and Hermite methods require anySim 0.13.0 or later.")
+    }
   }
   if (method == "Hermite") {
     identical_margins <- identical(fx, fy) && identical(paramlistfx, paramlistfy)
@@ -165,6 +180,18 @@ NatafInvD <- function(targetrho, fx, fy, paramlistfx, paramlistfy,
   }
 
   list(dfnataf = dfnataf, rzEq = as.vector(rzEq), fitpars = DE$optim$bestmem, rxmax = rxmax)
+}
+
+normal_marginal <- function(quantile, params) {
+  if (!identical(quantile, qnorm) && !identical(quantile, "qnorm")) return(FALSE)
+  if (!is.list(params)) return(FALSE)
+  if (!length(params)) return(TRUE)
+  args <- names(params)
+  length(args) == length(params) && !anyDuplicated(args) &&
+    all(args %in% c("mean", "sd")) &&
+    all(vapply(params, function(x) is.numeric(x) && length(x) == 1L &&
+      is.finite(x), logical(1L))) &&
+    (is.null(params$sd) || params$sd > 0)
 }
 
 TwoParfun<-function(b,c,rx,rmax=1){

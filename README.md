@@ -68,7 +68,8 @@ vignette("bBextremes", package = "bBextremes")
 - `pbbextremes(fast = 0)` batches the numerical bivariate normal calculations. Use `fast = 1` or `fast = 2` to try the documented approximations.
 - `blockmaxxer()` uses compiled C++ for the default maximum on ordinary numeric vectors. It also accepts custom summaries through `fun`.
 - `simsuperG()` automatically tries FFT simulation for series of at least 2,048 observations and falls back to Durbin–Levinson when the embedding fails. Set `fft = FALSE` to reproduce the earlier seeded simulation method.
-- `NatafIntMethod = "Hermite"` uses anySim’s direct Hermite-series inversion, which is especially useful for discrete and mixed marginals. The default `"GH"` method is available with the core package. `"Hermite"`, `"Int"`, and `"MC"` use the optional [anySim package](https://github.com/itsoukal/anySim).
+- `NatafIntMethod = "auto"` uses the exact correlation map for Gaussian marginals, prefers anySim’s Hermite-series inversion for other marginals, and uses Gauss–Hermite quadrature when anySim is unavailable. Use an explicit method name to reproduce the same calibration across installations. [anySim](https://github.com/itsoukal/anySim)
+- `pcopmax()` uses numerical integration by default, with faster algorithms for moderate AR(1) and positively equicorrelated blocks. For large blocks or many thresholds, try `method = "simulation"` and set `nsim` to control the number of independent blocks. The simulation reuses those block maxima across all thresholds.
 
 ## References
 

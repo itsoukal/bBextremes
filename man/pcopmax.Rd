@@ -2,9 +2,17 @@
 % Please edit documentation in R/pcopmax.R
 \name{pcopmax}
 \alias{pcopmax}
-\title{Distribution of extremes (maxima) of a stochastic process with any autocorrelation structure (ACS) using Copulas}
+\title{Distribution of Gaussian copula block maxima}
 \usage{
-pcopmax(q, dist, params, ACSn)
+pcopmax(
+  q,
+  dist,
+  params,
+  ACSn,
+  method = c("integration", "simulation"),
+  nsim = 10000L,
+  algorithm = NULL
+)
 }
 \arguments{
 \item{q}{Vector of block-maximum thresholds.}
@@ -15,13 +23,37 @@ pcopmax(q, dist, params, ACSn)
 
 \item{ACSn}{Gaussian autocorrelation vector including lag zero. Its length
 is the block size.}
+
+\item{method}{Use numerical integration (\code{"integration"}, the
+default) or Monte Carlo simulation (\code{"simulation"}).}
+
+\item{nsim}{Number of independent blocks to draw for simulation, an
+integer from 1 through \code{2^53}.}
+
+\item{algorithm}{Optional \pkg{mvtnorm} integration algorithm. If
+\code{NULL}, use specialized integration for supported AR(1) and
+positively equicorrelated blocks, with \code{mvtnorm::pmvnorm()} as
+the general fallback.}
 }
 \value{
-vector of probabilities
+A vector of estimated block-maximum CDF probabilities.
 }
 \description{
-Distribution of extremes (maxima) of a stochastic process with any autocorrelation structure (ACS) using Copulas
+Distribution of Gaussian copula block maxima
+}
+\details{
+Simulation draws from the given Gaussian model and uses the same
+block maxima for every threshold. It only needs the ACF within a block.
+AR(1) draws use a compiled recursion. Other blocks use FFT embedding
+when suitable or a reusable matrix factor. Draws are processed in
+batches. The probability resolution is \code{1 / nsim}. At a true
+probability \code{p}, the standard error is \code{sqrt(p * (1 - p) / nsim)}.
+Use \code{set.seed()} for reproducible simulation. The general
+Genz--Bretz integration algorithm is also randomized.
 }
 \examples{
 pcopmax(c(-1, 0, 1), "pnorm", list(), ACSn = 0.6^(0:2))
+set.seed(42)
+pcopmax(c(0, 1, 2), pnorm, list(), ACSn = 0.6^(0:6),
+        method = "simulation", nsim = 10000)
 }

@@ -10,7 +10,7 @@ NatafInvD(
   fy,
   paramlistfx,
   paramlistfy,
-  NatafIntMethod = "GH",
+  NatafIntMethod = "auto",
   NoEval = 19,
   polydeg = 8,
   ...
@@ -27,10 +27,13 @@ NatafInvD(
 
 \item{paramlistfy}{A named list with parameters of the distribution.}
 
-\item{NatafIntMethod}{Integration method, one of \code{"GH"}, \code{"Int"},
-\code{"MC"}, or \code{"Hermite"}. The last three require the optional anySim
-package. The Hermite series directly inverts the correlation curve, so
-\code{NoEval} and \code{polydeg} do not apply.}
+\item{NatafIntMethod}{The default, \code{"auto"}, uses the exact identity
+for Gaussian marginals, the Hermite series when anySim 0.13.0 or later is
+available, and Gauss--Hermite quadrature otherwise. Select
+\code{"Hermite"}, \code{"GH"}, \code{"Int"}, or
+\code{"MC"} explicitly to fix the method across installations.
+\code{"Hermite"}, \code{"Int"}, and \code{"MC"} require anySim.
+\code{NoEval} and \code{polydeg} do not apply to the Hermite series.}
 
 \item{NoEval}{Number of points in the calibration grid (default: 19).}
 
@@ -52,5 +55,5 @@ Direct estimation of equivalent correlation coefficients (i.e., in the Gaussian 
 Avoid the use of the "GH" method (i.e., NatafIntMethod='GH'), when the marginals are discrete.
 }
 \examples{
-NatafInvD(c(-0.2, 0, 0.6), "qnorm", "qnorm", list(), list(), polydeg = 1)
+NatafInvD(c(-0.2, 0, 0.6), "qnorm", "qnorm", list(), list())
 }

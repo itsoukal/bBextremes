@@ -49,6 +49,38 @@ check_equal(pAR1(0, pnorm, list(), 0.6, k = 2), joint_at_zero)
 check_equal(acfOT(0.5, c(1, 0.6, -0.6, 0)), c(1, -1, 0) * 2 * asin(0.6) / pi)
 check_equal(pAR1(q, pnorm, list(), 0.6, k = 2),
             pcopmax(q, pnorm, list(), c(1, 0.6)))
+# Gaussian trivariate orthant probabilities have a closed form.
+orthant3 <- function(acf) 1 / 8 + (2 * asin(acf[2L]) + asin(acf[3L])) / (4 * pi)
+for (acf3 in list(0.6^(0:2), (-0.6)^(0:2), c(1, 0.35, 0.35))) {
+  check_equal(pcopmax(0, pnorm, list(), acf3), orthant3(acf3))
+}
+set.seed(519)
+acf3 <- 0.6^(0:2)
+simulation <- pcopmax(c(-Inf, 0, 0, Inf, NA), pnorm, list(), acf3,
+                       method = "simulation", nsim = 60000)
+stopifnot(identical(simulation[c(1, 4, 5)], c(0, 1, NA_real_)),
+          simulation[2] == simulation[3],
+          abs(simulation[2] - orthant3(acf3)) < 0.007)
+
+for (k in c(4, 64)) {
+  # With correlation only at the last lag, the two endpoints form an
+  # independent pair relative to all the other observations.
+  endpoint_acf <- c(1, rep(0, k - 2), 0.4)
+  level <- qnorm(0.99)
+  expected <- 0.99^(k - 2) * pcopmax(level, pnorm, list(), c(1, 0.4))
+  set.seed(521)
+  sampled <- pcopmax(level, pnorm, list(), endpoint_acf,
+                     method = "simulation", nsim = 30000)
+  stopifnot(abs(sampled - expected) < 0.012)
+}
+set.seed(522)
+periodic <- c(1, 0, -1, 0, 1, 0, -1)
+sampled <- pcopmax(1, pnorm, list(), periodic, method = "simulation", nsim = 20000)
+stopifnot(abs(sampled - (2 * pnorm(1) - 1)^2) < 0.016)
+stopifnot(inherits(try(pcopmax(0, pnorm, list(), c(1, 0.9, -0.9),
+                              method = "simulation"), silent = TRUE), "try-error"))
+stopifnot(inherits(try(pcopmax(0, pnorm, list(), acf3, method = "simulation",
+                              nsim = 1e100), silent = TRUE), "try-error"))
 # Normalize before integrating so the rare joint probability stays measurable.
 rare_p <- 1e-100
 rare_rho <- 0.99
@@ -87,9 +119,13 @@ check_equal(pmaxiid(levels, pnorm, k = 365, asRP = TRUE), periods)
 
 # Normal marginals preserve Gaussian correlations under the Nataf map.
 rho <- c(-1, -0.5, 0, 0.5, 1, NA)
+stopifnot(identical(NatafInvD(rho, "qnorm", qnorm, list(sd = 2),
+                             list(mean = 1, sd = 3))$rzEq, rho))
 check_equal(NatafGH(rho, qnorm, qnorm, list(), list(), nodes = 5), rho)
-check_equal(NatafInvD(rho, "qnorm", "qnorm", list(), list(), polydeg = 0)$rzEq, rho)
-if (requireNamespace("anySim", quietly = TRUE)) {
+check_equal(NatafInvD(rho, "qnorm", "qnorm", list(), list(),
+                       NatafIntMethod = "GH", polydeg = 0)$rzEq, rho)
+if (requireNamespace("anySim", quietly = TRUE) &&
+    utils::packageVersion("anySim") >= "0.13.0") {
   set.seed(714)
   check_equal(NatafInvD(rho, "qnorm", "qnorm", list(), list(),
                        NatafIntMethod = "Int", NoEval = 5, polydeg = 1)$rzEq,
@@ -104,6 +140,8 @@ if (requireNamespace("anySim", quietly = TRUE)) {
                        NatafIntMethod = "Hermite")
   check_equal(hermite$rzEq, sin(pi / 2 * targets), tolerance = 0.002)
   stopifnot(hermite$rxmax == 1)
+  stopifnot(identical(NatafInvD(targets, qbinom, qbinom, bernoulli, bernoulli),
+                      hermite))
 }
 
 set.seed(412)

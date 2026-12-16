@@ -4,6 +4,7 @@
 #include <R_ext/Rdynload.h>
 #include <R_ext/Utils.h>
 #include <R_ext/Visibility.h>
+#include <cmath>
 
 namespace {
 
@@ -40,12 +41,7 @@ void real_maxima(const double* values, double* maxima, R_xlen_t blocks, R_xlen_t
     }
 }
 
-SEXP block_maxima(SEXP x, SEXP block_size) {
-    const int type = TYPEOF(x);
-    if (type != INTSXP && type != REALSXP) {
-        Rf_error("x must be an integer or double vector.");
-    }
-    const R_xlen_t length = XLENGTH(x);
+R_xlen_t checked_block_size(SEXP block_size, R_xlen_t length) {
     const double input_size = Rf_asReal(block_size);
     if (!R_FINITE(input_size) || input_size < 1 || input_size > length) {
         Rf_error("Invalid block length.");
@@ -54,6 +50,16 @@ SEXP block_maxima(SEXP x, SEXP block_size) {
     if (size != input_size || length % size != 0) {
         Rf_error("The length of x must be a multiple of the block length.");
     }
+    return size;
+}
+
+SEXP block_maxima(SEXP x, SEXP block_size) {
+    const int type = TYPEOF(x);
+    if (type != INTSXP && type != REALSXP) {
+        Rf_error("x must be an integer or double vector.");
+    }
+    const R_xlen_t length = XLENGTH(x);
+    const R_xlen_t size = checked_block_size(block_size, length);
     const R_xlen_t blocks = length / size;
     SEXP result = PROTECT(Rf_allocVector(type, blocks));
     if (type == INTSXP) {
@@ -65,8 +71,36 @@ SEXP block_maxima(SEXP x, SEXP block_size) {
     return result;
 }
 
+SEXP ar1_block_maxima(SEXP noise, SEXP block_size, SEXP correlation) {
+    if (TYPEOF(noise) != REALSXP) Rf_error("Expected double innovations.");
+    const double rho = Rf_asReal(correlation);
+    if (!R_FINITE(rho) || std::abs(rho) > 1) Rf_error("Invalid AR(1) correlation.");
+    const double scale = std::sqrt((1 - rho) * (1 + rho));
+    const R_xlen_t length = XLENGTH(noise);
+    const R_xlen_t size = checked_block_size(block_size, length);
+    const R_xlen_t blocks = length / size;
+    SEXP result = PROTECT(Rf_allocVector(REALSXP, blocks));
+    const double* innovations = REAL(noise);
+    double* maxima = REAL(result);
+    for (R_xlen_t i = 0; i < blocks; ++i) {
+        if (i % 16384 == 0) R_CheckUserInterrupt();
+        const double* block = innovations + i * size;
+        // The first observation has the stationary N(0, 1) marginal.
+        double value = block[0];
+        double maximum = value;
+        for (R_xlen_t j = 1; j < size; ++j) {
+            value = rho * value + scale * block[j];
+            if (value > maximum) maximum = value;
+        }
+        maxima[i] = maximum;
+    }
+    UNPROTECT(1);
+    return result;
+}
+
 const R_CallMethodDef call_methods[] = {
     {"block_maxima", reinterpret_cast<DL_FUNC>(&block_maxima), 2},
+    {"ar1_block_maxima", reinterpret_cast<DL_FUNC>(&ar1_block_maxima), 3},
     {NULL, NULL, 0}
 };
 

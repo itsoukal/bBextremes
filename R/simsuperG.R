@@ -4,9 +4,13 @@
 #' @param ACF A vector with the target autocorrelation structure (including lag-0, i.e., 1). The length of the ACF vector should be equal to that of the time series to be generated.
 #' @param dist Marginal quantile function or its name.
 #' @param params 	A named list with the parameters of the target distribution.
-#' @param NatafIntMethod Nataf integration method. See \code{NatafInvD}.
+#' @param NatafIntMethod Nataf integration method. By default uses Hermite
+#' with anySim and Gauss--Hermite quadrature otherwise. See \code{NatafInvD}.
 #' @param NoEval 	A scalar indicating (default: 9) the number of evaluation points for the integration methods.
-#' @param polydeg A scalar indicating the order of the fitted polynomial. If polydeg=0, then another curve is fitted.
+#' @param polydeg Order of the polynomial fit for quadrature-based methods.
+#' For the automatic method, the default is 3 or \code{NoEval - 1}, whichever
+#' is smaller. An explicit \code{"GH"}, \code{"Int"}, or \code{"MC"} uses the
+#' two-parameter fit (order 0) by default.
 #' @param stand If \code{TRUE}, center and scale each Gaussian realization
 #' by its sample mean and standard deviation before applying the marginal
 #' transformation. The default uses the standard normal CDF directly.
@@ -25,9 +29,10 @@
 #' @export
 #'
 #' @examples
-#' simsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list(), polydeg = 1)
-simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "GH",
-                      NoEval = 9, polydeg = 0, stand = 0, fft = NULL, ...) {
+#' simsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list())
+simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "auto",
+                      NoEval = 9, polydeg = if (NatafIntMethod == "auto") min(3, NoEval - 1) else 0,
+                      stand = 0, fft = NULL, ...) {
   ACF <- validate_acf(ACF, "ACF")
   if (!is_whole_number(n, 1)) stop("n must be a positive integer.")
   if (length(stand) != 1L || !(stand %in% c(FALSE, TRUE))) {

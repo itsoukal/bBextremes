@@ -64,7 +64,7 @@ ar1 <- pAR1(thresholds, pgamma, gamma_params, rhoz = rho_z, k = block_days)
 iid <- pmaxiid(thresholds, pgamma, k = block_days, shape = 2, scale = 3)
 ```
 
-`pcopmax()` numerically integrates the joint Gaussian distribution and serves as a reference for this block size. `pbbextremes()` approximates the count of exceedances with a beta-binomial distribution and returns the probability that the count is zero. `pAR1()` uses a first-order Markov approximation for the threshold indicators.
+`pcopmax()` numerically integrates the joint Gaussian distribution and serves as a reference for this block size. For an AR(1) Gaussian process it can use the one-step Gaussian transition directly. `pbbextremes()` approximates the count of exceedances with a beta-binomial distribution and returns the probability that the count is zero. `pAR1()` uses a first-order Markov approximation for the threshold indicators.
 
 ```{r dependent-curve, echo=FALSE, fig.alt="Four CDFs for 14-day Gamma rainfall maxima. The independent curve lies below the three dependent curves around 10 to 20 mm."}
 curves <- cbind(copula, beta_binomial$Pnew, ar1, iid)
@@ -133,9 +133,30 @@ knitr::kable(data.frame(
 
 The two columns estimate the same block-maximum CDF. Compare them over thresholds relevant to the application, since agreement at one threshold gives limited information about the rest of the curve.
 
+### Estimate the copula CDF by simulation
+
+For large blocks or many thresholds, draw independent Gaussian blocks and compute one maximum per block. `pcopmax()` uses the same simulated maxima for every threshold, so the resulting CDF is nondecreasing. You only need the Gaussian ACF through the last within-block lag.
+
+```{r copula-simulation}
+q <- c(12, 18, 24)
+nsim <- 50000L
+set.seed(314)
+monte_carlo <- pcopmax(q, pgamma, gamma_params, ACSn = gaussian_acf,
+                      method = "simulation", nsim = nsim)
+knitr::kable(data.frame(
+  "Threshold (mm)" = q,
+  "Numerical integration" = pcopmax(q, pgamma, gamma_params, ACSn = gaussian_acf),
+  "Simulated CDF" = monte_carlo,
+  "Estimated MC standard error" = sqrt(monte_carlo * (1 - monte_carlo) / nsim),
+  check.names = FALSE
+), digits = 4)
+```
+
+For rare exceedances, choose a simulation size that produces enough exceedances to estimate their frequency. The resolution is one block out of `nsim`.
+
 ## Zero-inflated rainfall simulation
 
-Now set the probability of a dry day to 0.60 and use a Gamma distribution for positive rainfall. Here the input ACF describes Pearson correlations **on the rainfall scale**. `simsuperG()` uses the Nataf map to estimate the equivalent Gaussian correlations, simulates on that scale, and applies the zero-inflated quantile function. Use a marginal with finite variance when specifying Pearson correlations.
+Now set the probability of a dry day to 0.60 and use a Gamma distribution for positive rainfall. Here the input ACF describes Pearson correlations **on the rainfall scale**. `simsuperG()` uses the Nataf map to estimate the equivalent Gaussian correlations, simulates on that scale, and applies the zero-inflated quantile function. The automatic method prefers anySim’s Hermite solver when it is available. This example specifies Gauss–Hermite quadrature for reproducibility across installations. Use a marginal with finite variance when specifying Pearson correlations.
 
 ```{r intermittent-simulation}
 set.seed(421)
@@ -146,7 +167,8 @@ wet_day <- list(p0 = 0.60, shape = 0.8, scale = 10)
 
 sim <- simsuperG(
   n = n_blocks, ACF = target_acf, dist = qzi,
-  params = c(list(Distr = qgamma), wet_day), polydeg = 3
+  params = c(list(Distr = qgamma), wet_day),
+  NatafIntMethod = "GH", polydeg = 3
 )
 
 rain <- matrix(sim$X, nrow = block_days)

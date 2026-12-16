@@ -19,7 +19,8 @@ Imports:
     pbivnorm,
     pracma,
     stats,
-    SuperGauss (>= 2.0.0)
+    SuperGauss (>= 2.0.0),
+    utils
 Suggests:
     anySim (>= 0.13.0),
     knitr,

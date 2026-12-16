@@ -1,4 +1,4 @@
-simulate_copula_maxima <- function(z, acf, rho, nsim) {
+simulate_copula_maxima <- function(z, acf, rho, nsim, counts_only = FALSE) {
   draw <- gaussian_maximum_sampler(acf, rho)
   batch_size <- max(1, floor(5e5 / length(acf)))
   counts <- numeric(length(z) + 1L)
@@ -9,7 +9,8 @@ simulate_copula_maxima <- function(z, acf, rho, nsim) {
     counts <- counts + tabulate(bins, nbins = length(counts))
     remaining <- remaining - n
   }
-  cumsum(counts)[seq_along(z)] / nsim
+  cumulative <- cumsum(counts)[seq_along(z)]
+  if (counts_only) cumulative else cumulative / nsim
 }
 
 gaussian_maximum_sampler <- function(acf, rho) {
@@ -20,37 +21,50 @@ gaussian_maximum_sampler <- function(acf, rho) {
     return(function(n) .Call(C_ar1_block_maxima, rnorm(k * n), as.double(k), rho))
   }
 
-  if (k >= 64L) {
-    # The leading k-by-k block of the circulant has the requested ACF.
-    embedding <- c(acf, rev(acf[2:(k - 1L)]))
-    spectrum <- Re(fft(embedding))
-    tolerance <- 64 * .Machine$double.eps * max(abs(spectrum))
-    if (all(spectrum >= -tolerance)) {
-      scale <- sqrt(pmax(spectrum, 0) / length(spectrum))
-      return(function(n) {
-        pairs <- ceiling(n / 2)
-        m <- length(scale)
-        noise <- complex(real = rnorm(m * pairs), imaginary = rnorm(m * pairs))
-        transformed <- mvfft(matrix(noise, nrow = m) * scale)
-        draws <- transformed[seq_len(k), , drop = FALSE]
-        # A symmetric spectrum gives independent real and imaginary draws.
-        maxima <- c(blockmaxxer(Re(draws), k, pairs),
-                    blockmaxxer(Im(draws), k, pairs))
-        maxima[seq_len(n)]
-      })
-    }
+  draw_circulant <- gaussian_circulant_sampler(acf)
+  if (!is.null(draw_circulant)) {
+    return(function(n) {
+      draws <- draw_circulant(n)
+      pairs <- ncol(draws)
+      maxima <- c(blockmaxxer(Re(draws), k, pairs), blockmaxxer(Im(draws), k, pairs))
+      maxima[seq_len(n)]
+    })
   }
 
+  factor <- gaussian_matrix_factor(acf)
+  function(n) {
+    draws <- factor %*% matrix(rnorm(k * n), nrow = k)
+    blockmaxxer(draws, k, n)
+  }
+}
+
+gaussian_circulant_sampler <- function(acf) {
+  k <- length(acf)
+  if (k < 64L) return(NULL)
+  # The leading k-by-k block of the circulant has the requested ACF.
+  embedding <- c(acf, rev(acf[2:(k - 1L)]))
+  spectrum <- Re(fft(embedding))
+  tolerance <- 64 * .Machine$double.eps * max(abs(spectrum))
+  if (any(spectrum < -tolerance)) return(NULL)
+
+  scale <- sqrt(pmax(spectrum, 0) / length(spectrum))
+  function(n) {
+    pairs <- ceiling(n / 2)
+    m <- length(scale)
+    noise <- complex(real = rnorm(m * pairs), imaginary = rnorm(m * pairs))
+    transformed <- mvfft(matrix(noise, nrow = m) * scale)
+    # A symmetric spectrum gives independent real and imaginary draws.
+    transformed[seq_len(k), , drop = FALSE]
+  }
+}
+
+gaussian_matrix_factor <- function(acf) {
   correlation <- toeplitz(acf)
   chol <- gaussian_cholesky(correlation)
   if (is.null(chol)) {
     spectral <- gaussian_eigen(correlation)
-    factor <- sweep(spectral$vectors, 2L, sqrt(pmax(spectral$values, 0)), "*")
+    sweep(spectral$vectors, 2L, sqrt(pmax(spectral$values, 0)), "*")
   } else {
-    factor <- t(chol)
-  }
-  function(n) {
-    draws <- factor %*% matrix(rnorm(k * n), nrow = k)
-    blockmaxxer(draws, k, n)
+    t(chol)
   }
 }

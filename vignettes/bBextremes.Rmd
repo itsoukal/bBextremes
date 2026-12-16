@@ -23,6 +23,22 @@ knitr::opts_chunk$set(
 
 How does serial dependence change the chance of an extreme within a block of observations? These examples start with a Gamma marginal for daily rainfall, compare dependent block-maximum methods, and then simulate intermittent rainfall with an atom at zero. All inputs are synthetic.
 
+## Choose a method
+
+| What you need | Start with | What to check |
+|---|---|---|
+| An independent model or a baseline for comparison | `pmaxiid()` for probabilities and `qmaxiid()` for return levels | Use the same marginal and block length when comparing with a dependent model. |
+| A final estimate at a few thresholds or return periods | `pcopmax()` or `qcopmax()` with the default integration method | Integration is especially practical for moderate Gaussian AR(1) dependence, a common positive correlation at all nonzero lags, or some blocks that split into independent chains. If general integration is needed, check sensitivity to tighter numerical tolerances. |
+| Fast screening across many thresholds, block lengths, or ACFs | `pbbextremes()` or `qbbextremes()` | Use when mean threshold-indicator correlations are nonnegative. Check the approximation against the Gaussian copula at representative thresholds and at the threshold that drives the decision. |
+| A quick approximation when the fitted dependence is low-order autoregressive | `pAR1()` or `pARp()` | Select the order from the fitted dependence. Check the indicator-based approximation in the part of the distribution you plan to use. |
+| A long block or a general ACF that is slow to integrate | `pcopmax()` or `qcopmax()` with `method = "simulation"` | Choose `nsim` from the rarest target and the Monte Carlo precision required. Reuse one call for the full threshold or return-period grid. |
+| A probability of repeated threshold exceedances | `pexceedcount()` | Set the minimum count that matters to the application. Check the beta-binomial approximation against Gaussian simulation at that count. See `vignette("tail-risk", package = "bBextremes")`. |
+| A check on a fitted model or multi-day rainfall totals | Extract observed maxima with `blockmaxxer()` and compare against held-out blocks. Simulate full series for moving-window totals. | Match the season definition, duration, and units between observations and simulations. See `vignette("rainfall-case-study", package = "bBextremes")`. |
+
+Set the accuracy target in the units that matter to your decision. Percentage-point error is useful for screening common events. Relative error in the exceedance probability or error in the return level itself is more informative for rare events. Compare methods with the same marginal, block length, and Gaussian ACF. [Worked threshold comparison](#choose-a-method-for-a-specific-threshold)
+
+Use the latent Gaussian ACF for the dependent maximum methods. If you have an ACF on the observation scale, use `NatafInvD()` or `fitSimsuperG()` to estimate the Gaussian ACF first. `NatafIntMethod = "auto"` is the starting choice. It uses the exact map for Gaussian marginals, prefers anySim's Hermite solver for other marginals when available, and falls back to Gauss–Hermite quadrature. Set the method explicitly to reproduce the same calibration across installations.
+
 ## Independent return levels
 
 If `M` is the maximum of `k` independent observations with marginal CDF `F`, then `P(M <= q) = F(q)^k`. The return period of a threshold is the reciprocal of its block exceedance probability. It is measured in **blocks**. In the example below, a 100-block return level has a 1% exceedance probability per 14-day block.
@@ -83,22 +99,50 @@ legend("bottomright", inset = 0.025, bty = "n", cex = 0.9,
 
 In this example, the independent model gives lower CDF values around the middle of the distribution. Positive dependence clusters exceedances, which leaves more blocks with no exceedance at those thresholds. The size of the difference depends on the marginal distribution, block length, and dependence structure.
 
-To estimate a dependent return level, solve for the threshold where the block CDF reaches `1 - 1 / period`. The search interval must bracket that probability. Here, the range used for the plot brackets the 20-block level.
+### Choose a method for a specific threshold
+
+The same model can support a quick screening calculation at one threshold and require a more precise tail estimate at another. Use the Gaussian copula as the reference and measure discrepancies on the exceedance scale, `P(M > q)`. Positive differences below mean the approximation estimates a higher exceedance probability.
+
+```{r compare-threshold-errors}
+check_at <- c(12, 36)
+rows <- match(check_at, thresholds)
+reference <- 1 - copula[rows]
+
+knitr::kable(data.frame(
+  "Threshold (mm)" = check_at,
+  "Copula exceedance (%)" = 100 * reference,
+  "Beta-binomial difference (percentage points)" =
+    100 * ((1 - beta_binomial$Pnew[rows]) - reference),
+  "AR(1) difference (percentage points)" = 100 * ((1 - ar1[rows]) - reference),
+  check.names = FALSE
+), digits = 5)
+```
+
+**Screening near 12 mm.** With an illustrative tolerance of 2 percentage points, the beta-binomial approximation passes this check at 12 mm. The AR(1) approximation differs by about 4 percentage points there. Thresholding the Gaussian process loses information, so `pAR1()` is an approximation even for a latent Gaussian AR(1) model. Check nearby thresholds before using either approximation over a grid.
+
+**Estimating rare risk near 36 mm.** The exceedance probability is about 0.10%. A difference of just 0.01 percentage points would change that estimate by roughly 10%. Use integration here because the latent ACF allows the specialized AR(1) calculation. If your ACF makes integration slow, check the [simulation precision](#estimate-the-copula-cdf-by-simulation) at the rarest threshold.
+
+### Calculate a design return level
+
+For a return period of `T` blocks, the return level is the smallest threshold at which the block CDF reaches `1 - 1 / T`. Use `qcopmax()` for the Gaussian copula or `qbbextremes()` for the beta-binomial approximation. Supply `qgamma()` for the marginal quantile. The probability functions use `pgamma()` for the marginal CDF.
 
 ```{r dependent-return-level}
-period <- 20
-target_probability <- 1 - 1 / period
-beta_level <- uniroot(
-  function(q) pbbextremes(q, pgamma, gamma_params, gaussian_acf)$Pnew -
-    target_probability,
-  interval = range(thresholds)
-)$root
+periods <- c(10, 20, 100)
+copula_levels <- qcopmax(periods, qgamma, gamma_params, gaussian_acf)
+beta_levels <- qbbextremes(periods, qgamma, gamma_params, gaussian_acf)
 
-c(
-  independent_mm = qmaxiid(period, qgamma, block_days, shape = 2, scale = 3),
-  beta_binomial_mm = beta_level
-)
+knitr::kable(data.frame(
+  "Return period (blocks)" = periods,
+  "Independent (mm)" = qmaxiid(periods, qgamma, block_days, shape = 2, scale = 3),
+  "Gaussian copula (mm)" = copula_levels,
+  "Beta-binomial (mm)" = beta_levels,
+  "Copula exceedance at beta-binomial level" =
+    1 - pcopmax(beta_levels, pgamma, gamma_params, gaussian_acf),
+  check.names = FALSE
+), digits = 3)
 ```
+
+Compare the last column with `1 / periods` to see how the approximation changes the estimated risk at its own return levels. For discrete or mixed marginals, the target can fall inside a CDF jump. The return level then has an exceedance probability at or below the target, subject to numerical or simulation error.
 
 The `rbbk` output from `pbbextremes()` is the mean within-block correlation of the exceedance indicators. It varies with `q` even though the Gaussian ACF stays fixed. At 18 mm, the same value can be calculated from the indicator ACF.
 
@@ -131,28 +175,48 @@ knitr::kable(data.frame(
 ), digits = 3)
 ```
 
-The two columns estimate the same block-maximum CDF. Compare them over thresholds relevant to the application, since agreement at one threshold gives limited information about the rest of the curve.
+Try `pARp()` when the fitted order is small relative to the block length and you want to screen quickly using the first `p` lags. Use the full ACF with `pcopmax()` for a reference or with `pbbextremes()` to try an approximation that uses all within-block lags. Compare exceedance probabilities over the range relevant to the application.
+
+### Dependence at weekly lags
+
+Consider a stylized 84-day block with correlation at lags 7, 14, 21, and so on. The zero correlations between weekdays make their Gaussian chains independent. Each weekday contributes 12 observations, so the CDF of the 84-day maximum is the product of the seven weekday CDFs. `pcopmax()` can use this factorization when the component integrals converge at the required precision.
+
+```{r weekly-dependence}
+lag_days <- 0:83
+weekly_acf <- ifelse(lag_days %% 7 == 0, 0.65^(lag_days / 7), 0)
+q <- c(12, 18, 24)
+
+whole_block <- pcopmax(q, pgamma, gamma_params, ACSn = weekly_acf)
+weekday <- pcopmax(q, pgamma, gamma_params, ACSn = 0.65^(0:11))
+cbind(threshold_mm = q, whole_block, weekday_product = weekday^7)
+```
 
 ### Estimate the copula CDF by simulation
 
 For large blocks or many thresholds, draw independent Gaussian blocks and compute one maximum per block. `pcopmax()` uses the same simulated maxima for every threshold, so the resulting CDF is nondecreasing. You only need the Gaussian ACF through the last within-block lag.
 
 ```{r copula-simulation}
-q <- c(12, 18, 24)
+q <- c(12, 24, 36)
 nsim <- 50000L
 set.seed(314)
-monte_carlo <- pcopmax(q, pgamma, gamma_params, ACSn = gaussian_acf,
-                      method = "simulation", nsim = nsim)
+sim_exceedance <- 1 - pcopmax(
+  q, pgamma, gamma_params, ACSn = gaussian_acf, method = "simulation", nsim = nsim
+)
 knitr::kable(data.frame(
   "Threshold (mm)" = q,
-  "Numerical integration" = pcopmax(q, pgamma, gamma_params, ACSn = gaussian_acf),
-  "Simulated CDF" = monte_carlo,
-  "Estimated MC standard error" = sqrt(monte_carlo * (1 - monte_carlo) / nsim),
+  "Integrated exceedance" = 1 - pcopmax(q, pgamma, gamma_params, ACSn = gaussian_acf),
+  "Simulated exceedance" = sim_exceedance,
+  "Exceeding blocks" = round(nsim * sim_exceedance),
+  "Estimated MC standard error" = sqrt(sim_exceedance * (1 - sim_exceedance) / nsim),
   check.names = FALSE
-), digits = 4)
+), digits = 5)
 ```
 
-For rare exceedances, choose a simulation size that produces enough exceedances to estimate their frequency. The resolution is one block out of `nsim`.
+To plan the simulation, let `p` be the smallest exceedance probability you want to estimate and `r` the target relative Monte Carlo standard error. The binomial standard error gives `nsim >= (1 - p) / (p * r^2)`. For a 1,000-block event, 50,000 draws yield about 50 expected exceedances and a relative standard error of about 14%. About 100,000 draws bring that to 10%. This calculation is for uncertainty in the simulated **probability** with the marginal and ACF held fixed.
+
+For return levels, `qcopmax(method = "simulation")` warns when a period has fewer than 20 expected exceedances and returns `NA` when the period exceeds `nsim`.
+
+Use `diagnostics = TRUE` to obtain exceedance counts and probability intervals from `pcopmax()`, or intervals in return-level units from `qcopmax()`. See `vignette("tail-risk", package = "bBextremes")` for plots and an example with several exceedances in a block.
 
 ## Zero-inflated rainfall simulation
 
@@ -165,11 +229,12 @@ n_blocks <- 3000L
 target_acf <- 0.35^(0:(block_days - 1L))
 wet_day <- list(p0 = 0.60, shape = 0.8, scale = 10)
 
-sim <- simsuperG(
-  n = n_blocks, ACF = target_acf, dist = qzi,
+rainfall_fit <- fitSimsuperG(
+  ACF = target_acf, dist = qzi,
   params = c(list(Distr = qgamma), wet_day),
   NatafIntMethod = "GH", polydeg = 3
 )
+sim <- simsuperG(n = n_blocks, fit = rainfall_fit)
 
 rain <- matrix(sim$X, nrow = block_days)
 observed_lag1 <- cor(as.vector(rain[-block_days, , drop = FALSE]),
@@ -183,6 +248,8 @@ knitr::kable(data.frame(
 ```
 
 Each column of `rain` is a separate realization. The sample correlation pools adjacent days within each realization. The Gaussian lag-1 correlation used for simulation is `sim$acfz[2L]`, which is about `r sprintf("%.3f", sim$acfz[2L])` in this fit.
+
+Pass `rainfall_fit` to another `simsuperG()` call to draw a new ensemble with the same marginal and ACF.
 
 Extract one maximum per simulated block and compare its empirical distribution with `pbbextremes()`. Use `pzi()` with `pgamma()` to evaluate the marginal CDF and pass the fitted Gaussian ACF from `sim$acfz`.
 
@@ -220,5 +287,6 @@ The empirical curve has Monte Carlo error, especially where few simulated blocks
 
 ## Further reading
 
+- Tsoukalas, I. (2022). The tales that the distribution tails of non-Gaussian autocorrelated processes tell: efficient methods for the estimation of the k-length block-maxima distribution. *Hydrological Sciences Journal*, 67(6), 898–924. This paper introduces bBextremes. [Publisher article](https://www.tandfonline.com/doi/full/10.1080/02626667.2021.2014056)
 - Serinaldi, F., Lombardo, F., & Kilsby, C. G. (2020). All in order: Distribution of serially correlated order statistics with applications to hydrological extremes. *Advances in Water Resources*, 144, 103686. [DOI](https://doi.org/10.1016/j.advwatres.2020.103686)
 - Tsoukalas, I., Kossieris, P., & Makropoulos, C. (2020). Simulation of non-Gaussian correlated random variables, stochastic processes and random fields: Introducing the anySim R-package for environmental applications and beyond. *Water*, 12(6), 1645. [DOI](https://doi.org/10.3390/w12061645)

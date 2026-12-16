@@ -20,8 +20,14 @@
 #' when \code{fft = FALSE}.
 #' @param ... Additional arguments for \code{NatafInvD()}, such as \code{K}
 #' and \code{M} for the Hermite method.
+#' @param fit A calibration returned by \code{fitSimsuperG()}. Supply
+#' \code{fit} to reuse the same marginal and autocorrelation across draws.
+#' The marginal, ACF, and calibration arguments are supplied when making
+#' the fit.
 #'
-#' @return A list with the Nataf fit (\code{nataf}), Gaussian autocorrelation
+#' @return \code{fitSimsuperG()} returns a calibration containing the
+#' marginal and the Nataf fit. \code{simsuperG()} returns a list with the
+#' Nataf fit (\code{nataf}), Gaussian autocorrelation
 #' (\code{acfz}), and simulated values on the Gaussian (\code{Z}), uniform
 #' (\code{U}), and target marginal (\code{X}) scales. For multiple
 #' realizations, \code{Z} and \code{U} have one column per realization and
@@ -30,10 +36,11 @@
 #'
 #' @examples
 #' simsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list())
+#' fit <- fitSimsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list())
+#' simsuperG(n = 2, fit = fit)
 simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "auto",
                       NoEval = 9, polydeg = if (NatafIntMethod == "auto") min(3, NoEval - 1) else 0,
-                      stand = 0, fft = NULL, ...) {
-  ACF <- validate_acf(ACF, "ACF")
+                      stand = 0, fft = NULL, ..., fit = NULL) {
   if (!is_whole_number(n, 1)) stop("n must be a positive integer.")
   if (length(stand) != 1L || !(stand %in% c(FALSE, TRUE))) {
     stop("stand must be TRUE or FALSE.")
@@ -41,16 +48,20 @@ simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "auto",
   if (!is.null(fft) && (!is.logical(fft) || length(fft) != 1L || is.na(fft))) {
     stop("fft must be NULL, TRUE, or FALSE.")
   }
-  nataf <- NatafInvD(targetrho = ACF, fx = dist, fy = dist,
-                     paramlistfx = params, paramlistfy = params,
-                     NatafIntMethod = NatafIntMethod, NoEval = NoEval,
-                     polydeg = polydeg, ...)
-  acfz <- nataf$rzEq
-  acfz[1L] <- 1
-  if (any(!is.finite(acfz))) {
-    stop("The target ACF contains correlations outside the fitted Nataf range.")
+  if (is.null(fit)) {
+    fit <- fitSimsuperG(ACF, dist, params, NatafIntMethod, NoEval, polydeg, ...)
+  } else {
+    if (!inherits(fit, "bBextremes_simulation_fit")) {
+      stop("fit must be returned by fitSimsuperG().")
+    }
+    if (!missing(ACF) || !missing(dist) || !missing(params) ||
+        !missing(NatafIntMethod) || !missing(NoEval) || !missing(polydeg) ||
+        length(substitute(list(...))) > 1L) {
+      stop("Supply the marginal, ACF, and calibration arguments to fitSimsuperG().")
+    }
   }
-  nataf$rzEq <- acfz
+  nataf <- fit$nataf
+  acfz <- nataf$rzEq
   if (all(acfz == 1) || (length(acfz) > 1L &&
       all(acfz == (-1)^(seq_along(acfz) - 1L)))) {
     Z <- acfz %o% rnorm(n)
@@ -78,7 +89,7 @@ simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "auto",
     transform <- scale(Z, scale = spread)
   }
   U <- normal_probabilities(transform)
-  X <- qFX(as.vector(U), dist, params)
+  X <- qFX(as.vector(U), fit$dist, fit$params)
   if (length(X) != length(Z)) {
     stop("The marginal quantile function must return one value per probability.")
   }
@@ -87,6 +98,24 @@ simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "auto",
     U <- as.vector(U)
   }
   list(nataf = nataf, acfz = acfz, Z = Z, U = U, X = X)
+}
+
+#' @rdname simsuperG
+#' @export
+fitSimsuperG <- function(ACF, dist, params, NatafIntMethod = "auto",
+                         NoEval = 9, polydeg = if (NatafIntMethod == "auto") min(3, NoEval - 1) else 0,
+                         ...) {
+  ACF <- validate_acf(ACF, "ACF")
+  nataf <- NatafInvD(targetrho = ACF, fx = dist, fy = dist,
+                     paramlistfx = params, paramlistfy = params,
+                     NatafIntMethod = NatafIntMethod, NoEval = NoEval,
+                     polydeg = polydeg, ...)
+  nataf$rzEq[1L] <- 1
+  if (any(!is.finite(nataf$rzEq))) {
+    stop("The target ACF contains correlations outside the fitted Nataf range.")
+  }
+  structure(list(nataf = nataf, dist = dist, params = params),
+            class = "bBextremes_simulation_fit")
 }
 
 # N=6*24*365*100

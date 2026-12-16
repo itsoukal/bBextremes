@@ -26,9 +26,11 @@ pARp <- function(q, dist, params, ACSn, k, p, fast = 0) {
     stop("ACSn must include lag zero and at least ", required - 1, " further lags.")
   }
   u <- marginal_probabilities(q, dist, params)
-  upper <- beta_binomial_max_cdf(u, ACSn[seq_len(required)], fast)$Pnew
-  if (k == required) return(upper)
-  lower <- beta_binomial_max_cdf(u, ACSn[seq_len(p)], fast)$Pnew
+  acf <- ACSn[seq_len(required)]
+  if (k == required) return(beta_binomial_max_cdf(u, acf, fast)$Pnew)
+  correlations <- beta_binomial_correlations(u, acf, fast, c(required, p))
+  upper <- beta_binomial_probability(u, correlations[, 1L], required)
+  lower <- beta_binomial_probability(u, correlations[, 2L], p)
   active <- which(lower > 0)
   upper[active] <- lower[active] * (upper[active] / lower[active])^(k - p)
   upper[which(lower == 0)] <- 0

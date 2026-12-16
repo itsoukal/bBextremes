@@ -11,7 +11,9 @@ pcopmax(
   ACSn,
   method = c("integration", "simulation"),
   nsim = 10000L,
-  algorithm = NULL
+  algorithm = NULL,
+  diagnostics = FALSE,
+  conf.level = 0.95
 )
 }
 \arguments{
@@ -32,11 +34,23 @@ integer from 1 through \code{2^53}.}
 
 \item{algorithm}{Optional \pkg{mvtnorm} integration algorithm. If
 \code{NULL}, use specialized integration for supported AR(1) and
-positively equicorrelated blocks, with \code{mvtnorm::pmvnorm()} as
-the general fallback.}
+positively equicorrelated blocks. Exact zero correlations between
+interleaved chains can also reduce the integral to independent
+subproblems. The general fallback is \code{mvtnorm::pmvnorm()}.}
+
+\item{diagnostics}{Return a data frame with calculation diagnostics when
+\code{TRUE}.}
+
+\item{conf.level}{Confidence level for the pointwise simulation intervals.}
 }
 \value{
-A vector of estimated block-maximum CDF probabilities.
+A vector of estimated block-maximum CDF probabilities. With
+\code{diagnostics = TRUE}, the estimates are in \code{estimate} and
+\code{method} gives the calculation used for each threshold. Integration
+returns reported absolute error in \code{abs.error} where available.
+Simulation also reports \code{exceedance}, counts and a standard error.
+\code{exceedance_lower} and \code{exceedance_upper} give exact binomial
+intervals conditional on the supplied model.
 }
 \description{
 Distribution of Gaussian copula block maxima

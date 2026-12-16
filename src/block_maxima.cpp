@@ -4,6 +4,7 @@
 #include <R_ext/Rdynload.h>
 #include <R_ext/Utils.h>
 #include <R_ext/Visibility.h>
+#include <climits>
 #include <cmath>
 
 namespace {
@@ -98,9 +99,45 @@ SEXP ar1_block_maxima(SEXP noise, SEXP block_size, SEXP correlation) {
     return result;
 }
 
+SEXP ar1_exceedance_counts(SEXP noise, SEXP block_size, SEXP correlation, SEXP levels) {
+    if (TYPEOF(noise) != REALSXP || TYPEOF(levels) != REALSXP) {
+        Rf_error("Expected double innovations and thresholds.");
+    }
+    const double rho = Rf_asReal(correlation);
+    if (!R_FINITE(rho) || std::abs(rho) > 1) Rf_error("Invalid AR(1) correlation.");
+    const double scale = std::sqrt((1 - rho) * (1 + rho));
+    const R_xlen_t length = XLENGTH(noise);
+    const R_xlen_t size = checked_block_size(block_size, length);
+    const R_xlen_t blocks = length / size;
+    const R_xlen_t thresholds = XLENGTH(levels);
+    if (blocks > INT_MAX || thresholds > INT_MAX || size > INT_MAX) {
+        Rf_error("The count simulation batch is too large.");
+    }
+    SEXP result = PROTECT(Rf_allocMatrix(INTSXP, static_cast<int>(blocks),
+                                         static_cast<int>(thresholds)));
+    const double* innovations = REAL(noise);
+    const double* threshold = REAL(levels);
+    int* counts = INTEGER(result);
+    for (R_xlen_t i = 0; i < blocks; ++i) {
+        if (i % 16384 == 0) R_CheckUserInterrupt();
+        const double* block = innovations + i * size;
+        double value = block[0];
+        for (R_xlen_t q = 0; q < thresholds; ++q) counts[i + q * blocks] = value > threshold[q];
+        for (R_xlen_t j = 1; j < size; ++j) {
+            value = rho * value + scale * block[j];
+            for (R_xlen_t q = 0; q < thresholds && value > threshold[q]; ++q) {
+                ++counts[i + q * blocks];
+            }
+        }
+    }
+    UNPROTECT(1);
+    return result;
+}
+
 const R_CallMethodDef call_methods[] = {
     {"block_maxima", reinterpret_cast<DL_FUNC>(&block_maxima), 2},
     {"ar1_block_maxima", reinterpret_cast<DL_FUNC>(&ar1_block_maxima), 3},
+    {"ar1_exceedance_counts", reinterpret_cast<DL_FUNC>(&ar1_exceedance_counts), 4},
     {NULL, NULL, 0}
 };
 

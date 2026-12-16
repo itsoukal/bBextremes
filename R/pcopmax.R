@@ -11,8 +11,12 @@
 #' integer from 1 through \code{2^53}.
 #' @param algorithm Optional \pkg{mvtnorm} integration algorithm. If
 #' \code{NULL}, use specialized integration for supported AR(1) and
-#' positively equicorrelated blocks, with \code{mvtnorm::pmvnorm()} as
-#' the general fallback.
+#' positively equicorrelated blocks. Exact zero correlations between
+#' interleaved chains can also reduce the integral to independent
+#' subproblems. The general fallback is \code{mvtnorm::pmvnorm()}.
+#' @param diagnostics Return a data frame with calculation diagnostics when
+#'   \code{TRUE}.
+#' @param conf.level Confidence level for the pointwise simulation intervals.
 #'
 #' @details Simulation draws from the given Gaussian model and uses the same
 #' block maxima for every threshold. It only needs the ACF within a block.
@@ -23,7 +27,13 @@
 #' Use \code{set.seed()} for reproducible simulation. The general
 #' Genz--Bretz integration algorithm is also randomized.
 #'
-#' @return A vector of estimated block-maximum CDF probabilities.
+#' @return A vector of estimated block-maximum CDF probabilities. With
+#' \code{diagnostics = TRUE}, the estimates are in \code{estimate} and
+#' \code{method} gives the calculation used for each threshold. Integration
+#' returns reported absolute error in \code{abs.error} where available.
+#' Simulation also reports \code{exceedance}, counts and a standard error.
+#' \code{exceedance_lower} and \code{exceedance_upper} give exact binomial
+#' intervals conditional on the supplied model.
 #' @export
 #'
 #' @examples
@@ -32,23 +42,52 @@
 #' pcopmax(c(0, 1, 2), pnorm, list(), ACSn = 0.6^(0:6),
 #'         method = "simulation", nsim = 10000)
 pcopmax <- function(q, dist, params, ACSn, method = c("integration", "simulation"),
-                    nsim = 10000L, algorithm = NULL) {
+                    nsim = 10000L, algorithm = NULL, diagnostics = FALSE, conf.level = 0.95) {
   method <- match.arg(method)
   ACSn <- validate_acf(ACSn, "ACSn")
+  validate_copula_diagnostics(diagnostics, conf.level)
   if (method == "simulation" && (!is_whole_number(nsim, 1) || nsim > 2^53)) {
     stop("nsim must be a positive integer no greater than 2^53.")
   }
   u <- marginal_probabilities(q, dist, params)
   interior <- which(u > 0 & u < 1)
-  if (!length(interior)) return(u)
+  if (!diagnostics && !length(interior)) return(u)
+  endpoints <- which(u == 0 | u == 1)
   probabilities <- sort(unique(u[interior]))
   rho <- gaussian_ar1_parameter(ACSn)
+  lookup <- match(u[interior], probabilities)
+  details <- if (diagnostics) new.env(parent = emptyenv())
   estimates <- if (method == "simulation") {
+    if (diagnostics) {
+      counts <- rep(NA_real_, length(u))
+      counts[endpoints] <- nsim * (1 - u[endpoints])
+      if (length(interior)) {
+        below <- simulate_copula_maxima(qnorm(probabilities), ACSn, rho, nsim, counts_only = TRUE)
+        counts[interior] <- nsim - below[lookup]
+        u[interior] <- below[lookup] / nsim
+      }
+      result <- binomial_exceedance_diagnostics(counts, nsim, conf.level)
+      # At finite thresholds the marginal CDF can round to an endpoint.
+      infinite <- endpoints[is.infinite(q[endpoints])]
+      result[infinite, c("exceedance_lower", "exceedance_upper")] <- 1 - u[infinite]
+      return(data.frame(estimate = u, method = rep(method, length(u)), result))
+    }
     simulate_copula_maxima(qnorm(probabilities), ACSn, rho, nsim)
   } else {
-    integrate_copula_maxima(probabilities, ACSn, rho, algorithm)
+    if (length(interior)) {
+      integrate_copula_maxima(probabilities, ACSn, rho, algorithm, details = details)
+    }
   }
-  u[interior] <- estimates[match(u[interior], probabilities)]
+  u[interior] <- estimates[lookup]
+  if (diagnostics) {
+    methods <- rep(NA_character_, length(u))
+    errors <- rep(NA_real_, length(u))
+    methods[endpoints] <- "marginal endpoint"
+    errors[endpoints] <- 0
+    methods[interior] <- details$method[lookup]
+    errors[interior] <- details$error[lookup]
+    return(data.frame(estimate = u, method = methods, exceedance = 1 - u, abs.error = errors))
+  }
   u
 }
 
@@ -59,42 +98,105 @@ gaussian_ar1_parameter <- function(acf) {
   if (all(abs(acf - expected) <= 8 * .Machine$double.eps)) rho else NA_real_
 }
 
-integrate_copula_maxima <- function(u, acf, rho, algorithm) {
+integrate_copula_maxima <- function(u, acf, rho, algorithm, inversion = NULL, details = NULL) {
   k <- length(acf)
-  if (k == 1L || isTRUE(rho == 1)) return(u)
-  if (all(acf[-1L] == 0)) return(u^k)
-  if (isTRUE(rho == -1)) return(pmax(0, 2 * u - 1))
-  if (k == 2L) return(normal_pair_cdf(u, acf[2L]))
+  if (k == 1L || isTRUE(rho == 1)) return(copula_closed_form(u, "marginal", details))
+  if (all(acf[-1L] == 0)) return(copula_closed_form(u^k, "independent", details))
+  if (isTRUE(rho == -1)) return(copula_closed_form(pmax(0, 2 * u - 1), "alternating", details))
+  if (!is.null(details)) details$error <- rep(NA_real_, length(u))
+  if (k == 2L) {
+    if (!is.null(details)) details$method <- rep("bivariate Gaussian", length(u))
+    return(normal_pair_cdf(u, acf[2L]))
+  }
 
   z <- qnorm(u)
   estimate <- rep(NA_real_, length(u))
+  route <- NA_character_
   if (is.null(algorithm)) {
     if (!is.na(rho) && abs(rho) <= 0.95) {
       estimate <- ar1_copula_diagonal(z, rho, k)
+      route <- "AR(1) quadrature"
     } else if (acf[2L] > 0 && all(acf[-1L] == acf[2L])) {
-      estimate <- equicorrelated_copula_diagonal(z, acf[2L], k)
+      estimate <- equicorrelated_copula_diagonal(z, acf[2L], k, details)
+      route <- "equicorrelation quadrature"
+    } else {
+      estimate <- interleaved_copula_diagonal(u, acf)
+      route <- "independent interleaved chains"
     }
   }
+  if (!is.null(details)) details$method <- rep(route, length(u))
   remaining <- which(!is.finite(estimate))
   if (length(remaining)) {
     if (k > 1000L) {
       stop("General Gaussian integration supports up to 1000 observations per block. Use method = \"simulation\".")
     }
-    correlation <- toeplitz(acf)
-    if (is.null(gaussian_cholesky(correlation))) {
-      gaussian_eigen(correlation)
+    if (is.null(inversion$correlation)) {
+      correlation <- toeplitz(acf)
+      if (is.null(gaussian_cholesky(correlation))) {
+        gaussian_eigen(correlation)
+      }
+      if (!is.null(inversion)) inversion$correlation <- correlation
+    } else {
+      correlation <- inversion$correlation
     }
-    if (is.null(algorithm)) algorithm <- mvtnorm::GenzBretz()
-    estimate[remaining] <- vapply(z[remaining], function(level) {
-      mvtnorm::pmvnorm(upper = rep(level, k), corr = correlation,
-                       algorithm = algorithm, keepAttr = FALSE)
+    if (is.null(algorithm)) {
+      algorithm <- if (is.null(inversion)) mvtnorm::GenzBretz() else inversion$algorithm
+    }
+    if (!is.null(inversion) && is.null(inversion$seed) && inherits(algorithm, "GenzBretz")) {
+      inversion$seed <- sample.int(.Machine$integer.max, 1L)
+    }
+    if (!is.null(details)) details$method[remaining] <- class(algorithm)[1L]
+    estimate[remaining] <- vapply(remaining, function(i) {
+      fit <- mvtnorm::pmvnorm(upper = rep(z[i], k), corr = correlation,
+                              algorithm = algorithm,
+                              keepAttr = !is.null(inversion) || !is.null(details),
+                              seed = inversion$seed)
+      error <- attr(fit, "error")
+      if (!is.null(inversion)) {
+        # Deterministic algorithms may supply no error estimate.
+        if (length(error) && !is.na(error)) inversion$error <- error
+      }
+      if (!is.null(details) && length(error)) details$error[i] <- error
+      as.numeric(fit)
     }, numeric(1L))
   }
   # Fréchet bounds for the intersection of k equal marginal events.
   pmin(u, pmax(0, 1 - k * (1 - u), estimate))
 }
 
-ar1_copula_diagonal <- function(z, rho, k) {
+interleaved_copula_diagonal <- function(u, acf) {
+  nonzero <- which(acf[-1L] != 0)
+  if (!length(nonzero)) return(rep(NA_real_, length(u)))
+  stride <- nonzero[1L]
+  for (lag in nonzero[-1L]) {
+    while (lag != 0) {
+      remainder <- stride %% lag
+      stride <- lag
+      lag <- remainder
+    }
+    if (stride == 1L) break
+  }
+  if (stride == 1L) return(rep(NA_real_, length(u)))
+
+  short <- length(acf) %/% stride
+  longer <- length(acf) %% stride
+  chain <- acf[seq.int(1L, length(acf), by = stride)]
+  evaluate <- function(k) {
+    if (k == 1L) return(u)
+    if (k == 2L) return(normal_pair_cdf(u, chain[2L]))
+    rho <- chain[2L]
+    if (rho <= 0 || rho > 0.95 ||
+        any(chain[seq_len(k)] != rho^(seq_len(k) - 1L))) {
+      return(rep(NA_real_, length(u)))
+    }
+    ar1_copula_diagonal(qnorm(u), rho, k, tail_reltol = 1e-8 / stride)
+  }
+  product <- evaluate(short)^(stride - longer)
+  if (longer > 0L) product <- product * evaluate(short + 1L)^longer
+  product
+}
+
+ar1_copula_diagonal <- function(z, rho, k, tail_reltol = NULL) {
   estimate <- rep(NA_real_, length(z))
   remaining <- seq_along(z)
   previous <- rep(NA_real_, length(z))
@@ -116,7 +218,16 @@ ar1_copula_diagonal <- function(z, rho, k) {
       coefficients <- crossprod(spectral$vectors, sqrt(w * exp(log_density)))
       sum(coefficients^2 * spectral$values^(k - 1))
     }, numeric(1L))
-    tolerance <- 1e-10 + 1e-8 * pmax(0, pmin(current, 1 - current))
+    tail <- pmax(0, pmin(current, 1 - current))
+    tolerance <- 1e-10 + 1e-8 * tail
+    if (!is.null(tail_reltol)) {
+      tolerance <- tail_reltol * tail
+      omitted_mass <- k * pnorm(pmin(-10, z[remaining] - 4))
+      roundoff <- 16 * k * .Machine$double.eps * abs(current)
+      # Evaluate a split only when both the CDF and its complement resolve.
+      tolerance <- tolerance - omitted_mass - roundoff
+      tolerance[tail == 0] <- -Inf
+    }
     converged <- which(abs(current - previous) <= tolerance)
     estimate[remaining[converged]] <- current[converged]
     keep <- setdiff(seq_along(remaining), converged)
@@ -127,12 +238,15 @@ ar1_copula_diagonal <- function(z, rho, k) {
   estimate
 }
 
-equicorrelated_copula_diagonal <- function(z, rho, k) {
-  vapply(z, function(level) {
+equicorrelated_copula_diagonal <- function(z, rho, k, details = NULL) {
+  vapply(seq_along(z), function(i) {
+    level <- z[i]
     fit <- integrate(function(x) {
       dnorm(x) * exp(k * pnorm((level - sqrt(rho) * x) / sqrt(1 - rho), log.p = TRUE))
     }, -Inf, Inf, rel.tol = 1e-8, abs.tol = 1e-10, stop.on.error = FALSE)
-    if (fit$message == "OK") fit$value else NA_real_
+    if (fit$message != "OK") return(NA_real_)
+    if (!is.null(details)) details$error[i] <- fit$abs.error
+    fit$value
   }, numeric(1L))
 }
 
@@ -168,8 +282,8 @@ normal_pair_cdf <- function(p, rho) {
 
 marginal_probabilities <- function(q, dist, params) {
   u <- pFX(q, dist, params)
-  if (!is.numeric(u) || any(u < 0 | u > 1, na.rm = TRUE)) {
-    stop("The marginal CDF must return probabilities in [0, 1].")
+  if (!is.numeric(u) || length(u) != length(q) || any(u < 0 | u > 1, na.rm = TRUE)) {
+    stop("The marginal CDF must return one probability in [0, 1] per threshold.")
   }
   u
 }

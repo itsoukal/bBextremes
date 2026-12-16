@@ -1,0 +1,171 @@
+---
+title: "From intermittent rainfall to IDF curves"
+author: "Ioannis Tsoukalas — Assistant Professor, Dept. of Civil Engineering, Democritus University of Thrace ([Google Scholar](https://scholar.google.gr/citations?user=zgHzxpwAAAAJ), [webpage](https://itsoukal.github.io/))"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    toc_depth: 2
+    fig_width: 7
+    fig_height: 4.3
+vignette: >
+  %\VignetteIndexEntry{From intermittent rainfall to IDF curves}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+library(bBextremes)
+has_anysim <- requireNamespace("anySim", quietly = TRUE) &&
+  utils::packageVersion("anySim") >= "0.13.0"
+knitr::opts_chunk$set(
+  eval = has_anysim, collapse = TRUE, comment = "#>", dpi = 120,
+  out.width = "100%", fig.align = "center"
+)
+```
+
+How often does the largest daily rainfall in a season exceed a threshold? How does the answer change for the wettest three or seven consecutive days? This reproducible case study uses synthetic 90-day seasons to fit an intermittent rainfall model, check it on held-out seasons, and estimate intensity–duration–frequency (IDF) curves. Return periods are measured in seasons. The examples require anySim 0.13.0 or later.
+
+## Set up training and validation seasons
+
+Generate independent seasons whose daily rainfall has a 60% chance of zero and a Weibull distribution on wet days. A fractional Gaussian noise ACF with Hurst parameter 0.83 introduces persistence. Use anySim's Nataf map to convert the latent Gaussian ACF to rainfall-scale correlations before calling `EstCE()`. Each row of the simulated matrix represents a whole season.
+
+```{r training-validation}
+set.seed(582)
+days <- 90L
+n_train <- 120L
+n_holdout <- 800L
+lags <- 0:(days - 1L)
+
+simulate_seasons <- function(gaussian_acf, dist, params, n) {
+  rainfall_acf <- anySim::NatafHermite(gaussian_acf, dist, dist, params, params)
+  rainfall_acf[1L] <- 1
+  fit <- anySim::EstCE(rainfall_acf, dist, params, steps = days)
+  list(rain = anySim::SimCE(fit, nsim = n)$X, gaussian_acf = fit$rzEq)
+}
+
+generator <- simulate_seasons(
+  anySim::csHurst(0.83, lag = max(lags)), "qzi",
+  list(Distr = qweibull, p0 = 0.60, shape = 0.85, scale = 10),
+  n_train + n_holdout
+)
+train <- generator$rain[seq_len(n_train), , drop = FALSE]
+holdout <- generator$rain[n_train + seq_len(n_holdout), , drop = FALSE]
+```
+
+## Fit the marginal and persistence
+
+`FitLmom()` estimates the dry-day probability and wet-day Weibull parameters from the training observations. `FitClimacogram()` compares the variance of rainfall averages over several aggregation lengths with the fitted model. Pass the fitted marginal so the fit accounts for the change in correlations between latent Gaussian values and intermittent rainfall.
+
+```{r fit-rainfall}
+marginal <- anySim::FitLmom(as.vector(train), dist = "Weibull")
+persistence <- anySim::FitClimacogram(
+  t(train), model = "Hurst", k = c(1, 2, 3, 5, 8, 12, 16, 24, 32),
+  margin = list(dist = marginal$dist, params = marginal$params)
+)
+hurst <- unname(persistence$param[1L])
+fitted_acf <- anySim::csHurst(hurst, lag = max(lags))
+quantile_params <- marginal$params
+cdf_params <- quantile_params
+cdf_params$Distr <- pweibull
+
+knitr::kable(data.frame(
+  Quantity = c("Dry-day probability", "Latent Gaussian Hurst parameter"),
+  Generator = c(0.60, 0.83),
+  Fitted = c(marginal$p0, hurst)
+), digits = 3)
+```
+
+## Check daily extremes on held-out seasons
+
+Compute one daily maximum per held-out season. Compare observed exceedance frequencies with a beta-binomial approximation and a Gaussian-copula simulation, both using the dependence estimated from the training seasons. A persistent 90-day block has a general ACF, so a single long Gaussian simulation is convenient for evaluating a grid. The held-out intervals below describe sampling variation across the independent validation seasons.
+
+```{r validate-maxima}
+holdout_max <- blockmaxxer(as.vector(t(holdout)), k = days, n = n_holdout)
+thresholds <- c(20, 30, 40)
+nsim <- 50000L
+set.seed(583)
+copula_exceedance <- 1 - pcopmax(
+  thresholds, pzi, cdf_params, fitted_acf, method = "simulation", nsim = nsim
+)
+beta_exceedance <- 1 - pbbextremes(thresholds, pzi, cdf_params, fitted_acf)$Pnew
+heldout_counts <- vapply(thresholds, function(q) sum(holdout_max > q), integer(1L))
+heldout_ci <- t(vapply(heldout_counts, function(x) {
+  binom.test(x, n_holdout)$conf.int
+}, numeric(2L)))
+
+knitr::kable(data.frame(
+  "Daily threshold (mm)" = thresholds,
+  "Held-out exceedance" = heldout_counts / n_holdout,
+  "Held-out 95% interval" = sprintf("%.3f to %.3f", heldout_ci[, 1L], heldout_ci[, 2L]),
+  "Fitted Gaussian copula" = copula_exceedance,
+  "Fitted beta-binomial" = beta_exceedance,
+  check.names = FALSE
+), digits = 3)
+```
+
+At 30 mm, both fitted methods overestimate the held-out exceedance frequency. The two fitted predictions are closer to each other than to the observed frequency, so changing only the way the maximum is computed has little effect on that discrepancy.
+
+Check candidate return levels in the same way. `qcopmax()` uses the marginal quantile to convert the simulated Gaussian maximum back to millimetres. Read the held-out exceedance frequencies alongside the number of seasons available. For example, 800 seasons give about 16 exceedances at a 50-season level.
+
+```{r daily-return-levels}
+periods <- c(10, 20, 50)
+set.seed(584)
+daily_levels <- qcopmax(
+  periods, marginal$dist, quantile_params, fitted_acf,
+  method = "simulation", nsim = nsim
+)
+knitr::kable(data.frame(
+  "Return period (seasons)" = periods,
+  "Daily return level (mm)" = daily_levels,
+  "Target exceedance" = 1 / periods,
+  "Held-out exceedance" = 1 - ecdf(holdout_max)(daily_levels),
+  check.names = FALSE
+), digits = 3)
+```
+
+## Extend to 1-, 3-, and 7-day IDF curves
+
+Multi-day depths depend on the sum inside each moving window. Simulate full rainfall seasons from the fitted marginal and ACF, then use `MaxDepth()` to take the largest moving sum at each duration without crossing a season boundary. `FitIDF()` converts depths in mm to mean intensities in mm/day, scales them by duration, and fits a Gumbel distribution to the pooled intensities.
+
+```{r fit-idf}
+set.seed(585)
+n_idf <- 1500L
+simulated <- simulate_seasons(fitted_acf, marginal$dist, quantile_params, n_idf)
+duration <- c(1, 3, 7)
+season_depths <- function(seasons) {
+  anySim::MaxDepth(
+    as.vector(t(seasons)), durations = duration,
+    block = rep(seq_len(nrow(seasons)), each = ncol(seasons))
+  )
+}
+depths <- season_depths(simulated$rain)
+holdout_depths <- season_depths(holdout)
+stopifnot(isTRUE(all.equal(as.vector(holdout_depths[, 1L, 1L]), holdout_max)))
+
+idf <- anySim::FitIDF(depths, durations = duration, dist = "Gumbel")
+intensity <- predict(idf, d = duration, T = periods)
+knitr::kable(round(intensity, 2), caption = "Fitted mean intensity in mm/day")
+```
+
+```{r idf-plot, echo=FALSE, fig.alt="Fitted intensity-duration-frequency curves for three return periods, with empirical intensities from held-out seasons shown as points."}
+holdout_intensity <- vapply(seq_along(duration), function(j) {
+  as.numeric(quantile(holdout_depths[, j, 1L], 1 - 1 / periods, type = 1)) /
+    duration[j]
+}, numeric(length(periods)))
+colors <- c("#202E52", "#057C78", "#AC5C17")
+par(mar = c(4.2, 4.5, 1, 1), mgp = c(2.6, 0.65, 0), bty = "l")
+matplot(duration, intensity, type = "l", lwd = 2, lty = 1, col = colors,
+        ylim = range(intensity, holdout_intensity), xaxt = "n", las = 1,
+        xlab = "Duration (days)", ylab = "Mean intensity (mm/day)")
+axis(1, at = duration)
+matpoints(duration, t(holdout_intensity), pch = 19, col = colors)
+legend("topright", bty = "n", lty = 1, lwd = 2, col = colors,
+       legend = paste(periods, "seasons"))
+```
+
+The lines show the fitted IDF estimates and the points show empirical quantiles from the held-out seasons. At one day, compare the IDF values with the daily copula return levels above. Differences can come from the fitted Gumbel tail and finite simulation sizes. When applying the workflow to observations, split by complete seasons and check the fitted curves against held-out maxima at the durations and return periods relevant to the application.
+
+## Further reading
+
+- Tsoukalas, I. (2022). The tales that the distribution tails of non-Gaussian autocorrelated processes tell: efficient methods for the estimation of the k-length block-maxima distribution. *Hydrological Sciences Journal*, 67(6), 898–924. This paper introduces bBextremes and includes a multi-duration rainfall application. [Publisher article](https://www.tandfonline.com/doi/full/10.1080/02626667.2021.2014056)
+- Tsoukalas, I., Kossieris, P., & Makropoulos, C. (2020). Simulation of non-Gaussian correlated random variables, stochastic processes and random fields: Introducing the anySim R-package for environmental applications and beyond. *Water*, 12(6), 1645. [DOI](https://doi.org/10.3390/w12061645)

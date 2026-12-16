@@ -1,0 +1,146 @@
+---
+title: "Observed winter rainfall at Seattle–Tacoma Airport"
+author: "Ioannis Tsoukalas — Assistant Professor, Dept. of Civil Engineering, Democritus University of Thrace ([Google Scholar](https://scholar.google.gr/citations?user=zgHzxpwAAAAJ), [webpage](https://itsoukal.github.io/))"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    fig_width: 7
+    fig_height: 4.3
+vignette: >
+  %\VignetteIndexEntry{Observed winter rainfall at Seattle-Tacoma Airport}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+library(bBextremes)
+has_anysim <- requireNamespace("anySim", quietly = TRUE) &&
+  utils::packageVersion("anySim") >= "0.13.0"
+knitr::opts_chunk$set(
+  eval = has_anysim, collapse = TRUE, comment = "#>", dpi = 120,
+  out.width = "100%", fig.align = "center"
+)
+```
+
+Two models can agree on the correlation between adjacent wet-season days and still put different amounts of rain into multi-day events. Compare them on held-out winters using a shared marginal and the same fitted lag-1 correlation. This example requires anySim 0.13.0 or later.
+
+## Prepare complete winters
+
+The package includes December through February daily precipitation from NOAA GHCN-Daily station USW00024233. Winters are named by the year containing January. The snapshot covers winters from 1950 through 2023, drops 29 February for a common 90-day length, retains records that pass NOAA's quality flags, and excludes missing values and the measurement flags `I` and `P`. Trace amounts recorded as zero stay zero. Drop winters with incomplete records, train through 1999, and hold out the remaining winters. [NOAA station record](https://www.ncei.noaa.gov/cdo-web/datasets/GHCND/stations/GHCND%3AUSW00024233/detail), [Station file](https://www.ncei.noaa.gov/pub/data/ghcn/daily/by_station/USW00024233.csv.gz), [Field definitions](https://www.ncei.noaa.gov/pub/data/ghcn/daily/readme.txt)
+
+```{r winters}
+file <- system.file("extdata", "seatac-winter-rain.csv.gz", package = "bBextremes")
+obs <- read.csv(file)
+obs$date <- as.Date(obs$date)
+winter <- as.integer(format(obs$date, "%Y")) + (format(obs$date, "%m") == "12")
+seasons <- split(obs$rainfall_mm, winter)
+seasons <- seasons[lengths(seasons) == 90L]
+train <- do.call(rbind, seasons[as.integer(names(seasons)) <= 1999])
+holdout <- do.call(rbind, seasons[as.integer(names(seasons)) >= 2000])
+c(training_winters = nrow(train), heldout_winters = nrow(holdout))
+```
+
+## Match lag one and fit longer lags
+
+Fit the same zero-inflated Weibull marginal for both Gaussian copula models. Estimate the rainfall-scale ACF from pairs of days within training winters. The anySim Nataf map gives the rainfall correlation that corresponds to a proposed Gaussian correlation.
+
+```{r fit-marginal-lag-one}
+marginal <- anySim::FitLmom(as.vector(train), dist = "Weibull")
+params <- marginal$params
+rainfall_cor <- function(rho) {
+  anySim::NatafHermite(rho, marginal$dist, marginal$dist, params, params)
+}
+lags <- 0:(ncol(train) - 1L)
+training_acf <- vapply(0:14, function(lag) {
+  left <- seq_len(ncol(train) - lag)
+  cor(as.vector(train[, left]), as.vector(train[, left + lag]))
+}, numeric(1L))
+rho1 <- uniroot(function(rho) rainfall_cor(rho) - training_acf[2L], c(0, 1))$root
+```
+
+The AR(1) fit gives correlation `rho1^lag`. The two-component model mixes two AR(1) ACFs. Fix the slower decay at 0.65 for this example and fit the faster decay over lags 2 through 7, with the mixing weight chosen to match lag one exactly. This keeps both ACFs valid and concentrates the fit on the lags relevant to 3- and 7-day totals.
+
+```{r fit-persistence}
+mixed_acf <- function(fast, lag, slow = 0.65) {
+  weight <- (rho1 - fast) / (slow - fast)
+  (1 - weight) * fast^lag + weight * slow^lag
+}
+fit_lags <- 2:7
+fit <- optimize(function(fast) {
+  sum((training_acf[fit_lags + 1L] - rainfall_cor(mixed_acf(fast, fit_lags)))^2)
+}, c(0, rho1))
+models <- list("AR(1)" = rho1^lags, "Two-component ACF" = mixed_acf(fit$minimum, lags))
+```
+
+```{r observed-acf-plot, echo=FALSE, fig.alt="Observed and modeled rainfall correlations through lag 14. Both fits share the lag-1 correlation, with the two-component model allowing more persistence."}
+colors <- c(observed = "#454D5B", ar1 = "#202E52", mixed = "#057C78")
+shown <- 1:14
+fitted <- vapply(models, function(acf) rainfall_cor(acf[shown + 1L]), numeric(length(shown)))
+plot(shown, training_acf[shown + 1L], pch = 19, col = colors["observed"], las = 1,
+     ylim = range(training_acf[shown + 1L], fitted), xlab = "Lag (days)",
+     ylab = "Rainfall correlation", xaxt = "n")
+axis(1, at = c(1, seq(2, 14, by = 2)))
+abline(h = 0, col = "#CBD5E1")
+matlines(shown, fitted, col = colors[2:3], lty = c(1, 2), lwd = 2.4)
+legend("topright", bty = "n", legend = c("Training observations", names(models)),
+       col = colors, pch = c(19, NA, NA), lty = c(NA, 1, 2), lwd = 2)
+```
+
+## Compare 1-, 3-, and 7-day winter maxima
+
+Simulate complete winters under each fitted model. At each duration, take the largest sum over all consecutive windows within a winter. The resulting curves show the probability of exceeding a depth at least once per winter.
+
+```{r simulate-winters}
+duration <- c(1, 3, 7)
+max_depths <- function(rain) {
+  anySim::MaxDepth(as.vector(t(rain)), durations = duration,
+                   block = rep(seq_len(nrow(rain)), each = ncol(rain)))[, , 1L]
+}
+simulate_depths <- function(acf) {
+  rainfall_acf <- rainfall_cor(acf)
+  rainfall_acf[1L] <- 1
+  fit <- anySim::EstCE(rainfall_acf, marginal$dist, params, steps = ncol(train))
+  max_depths(anySim::SimCE(fit, nsim = 5000L)$X)
+}
+set.seed(721)
+simulated <- lapply(models, simulate_depths)
+observed <- max_depths(holdout)
+```
+
+```{r duration-curves, echo=FALSE, fig.height=3.5, fig.alt="Three panels show empirical exceedance curves for 1-, 3-, and 7-day maximum depths, with held-out winters and both fitted models."}
+old <- par(mfrow = c(1, 3), mar = c(4, 3.6, 2, 0.6), oma = c(1.6, 1.3, 0, 0),
+           mgp = c(2.1, 0.7, 0))
+for (j in seq_along(duration)) {
+  depth <- c(observed[, j], unlist(lapply(simulated, function(x) quantile(x[, j], c(0.01, 0.99)))))
+  grid <- seq(min(depth), max(depth), length.out = 180)
+  plot(range(grid), c(0, 1), type = "n", xlab = "", ylab = "", las = 1,
+       main = paste(duration[j], if (j == 1L) "day" else "days"))
+  abline(h = c(0.25, 0.5, 0.75), col = "#E2E8F0")
+  for (m in seq_along(simulated)) {
+    lines(grid, 1 - ecdf(simulated[[m]][, j])(grid), col = colors[m + 1], lty = m, lwd = 2)
+  }
+  lines(grid, 1 - ecdf(observed[, j])(grid), type = "s", col = colors[1], lty = 3, lwd = 2)
+  if (j == 1L) {
+    legend("topright", bty = "n", cex = 0.66, legend = c("Held out", names(models)),
+           col = colors, lty = c(3, 1, 2), lwd = 2)
+  }
+}
+mtext("Maximum depth (mm)", side = 1, outer = TRUE, line = 0.2)
+mtext("Winter exceedance probability", side = 2, outer = TRUE, line = 0)
+par(old)
+```
+
+The 80th percentile provides one comparison in rainfall units. With 23 complete held-out winters, a 20% exceedance probability corresponds to only about five winters. Read the observed steps and the modeled differences together.
+
+```{r compare-depths}
+depth80 <- function(x) apply(x, 2L, quantile, probs = 0.8, type = 1)
+knitr::kable(data.frame(
+  "Duration (days)" = duration,
+  "Held out (mm)" = depth80(observed),
+  "AR(1) (mm)" = depth80(simulated[[1L]]),
+  "Two-component ACF (mm)" = depth80(simulated[[2L]]),
+  check.names = FALSE
+), digits = 1, row.names = FALSE)
+```
+
+The daily estimates differ by less than 1 mm. At seven days the slower-decaying ACF raises the estimate by about 3 mm to 125 mm. The held-out estimate is about 137 mm. This comparison checks how much the dependence choice changes the multi-day prediction and shows the gap that remains against the held-out winters. Both fits pool the winter marginal and ACF across years and months, which is an assumption to revisit when applying the workflow elsewhere.

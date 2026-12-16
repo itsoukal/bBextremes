@@ -1,0 +1,114 @@
+---
+title: "Tail risk, simulation precision, and exceedance counts"
+author: "Ioannis Tsoukalas — Assistant Professor, Dept. of Civil Engineering, Democritus University of Thrace ([Google Scholar](https://scholar.google.gr/citations?user=zgHzxpwAAAAJ), [webpage](https://itsoukal.github.io/))"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    fig_width: 7
+    fig_height: 4.3
+vignette: >
+  %\VignetteIndexEntry{Tail risk, simulation precision, and exceedance counts}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+library(bBextremes)
+knitr::opts_chunk$set(
+  collapse = TRUE, comment = "#>", dpi = 120, out.width = "100%", fig.align = "center"
+)
+```
+
+Three questions use the same fitted marginal and dependence model. How often does a block exceed a threshold? What threshold corresponds to a target return period? How often does a block contain several exceedances? The example uses synthetic daily Gamma rainfall in 14-day blocks with Gaussian AR(1) dependence.
+
+```{r model}
+params <- list(shape = 2, scale = 3)
+acf <- 0.65^(0:13)
+thresholds <- seq(20, 45, by = 2.5)
+colors <- c(integration = "#202E52", simulation = "#057C78", beta_binomial = "#AC5C17")
+```
+
+## Estimate a threshold exceedance
+
+Use `pcopmax(diagnostics = TRUE)` to see which integration method evaluated each threshold or how many simulated blocks exceeded it. The estimate is the CDF of the maximum. The simulation intervals describe its complement, the exceedance probability. In the plot, a triangle marks the upper interval limit when no simulated block exceeded a threshold.
+
+```{r compare-integration-simulation}
+reference <- pcopmax(thresholds, pgamma, params, acf, diagnostics = TRUE)
+set.seed(612)
+sim <- pcopmax(thresholds, pgamma, params, acf, method = "simulation",
+               nsim = 5000L, diagnostics = TRUE)
+knitr::kable(data.frame(
+  Threshold = thresholds[c(1, 5, 11)],
+  Method = reference$method[c(1, 5, 11)],
+  sim[c(1, 5, 11), c("exceedances", "nsim", "exceedance_lower", "exceedance_upper")]
+), digits = 4, row.names = FALSE)
+```
+
+```{r tail-probability-plot, echo=FALSE, fig.alt="Log-scale exceedance probability versus threshold. Simulation intervals widen relative to the probability in the tail."}
+p <- 1 - reference$estimate
+positive <- sim$exceedances > 0
+plot_floor <- min(p, sim$exceedance_lower[positive])
+plot(thresholds, p, log = "y", type = "l", lwd = 2.4, las = 1,
+     ylim = c(plot_floor, max(sim$exceedance_upper, p)), col = colors["integration"],
+     xlab = "Daily rainfall threshold (mm)", ylab = "Block exceedance probability")
+segments(thresholds, pmax(plot_floor, sim$exceedance_lower), thresholds, sim$exceedance_upper,
+         col = colors["simulation"], lwd = 1.5)
+points(thresholds[positive], sim$exceedance[positive], pch = 19,
+       col = colors["simulation"])
+points(thresholds[!positive], sim$exceedance_upper[!positive], pch = 6,
+       col = colors["simulation"])
+legend("topright", bty = "n", legend = c("Integration", "Simulation with 95% interval"),
+       col = colors[1:2], lty = c(1, NA), pch = c(NA, 19), lwd = 2)
+```
+
+Prefer integration for this ACF if the application needs a precise estimate at the largest thresholds. For a general ACF that is slow to integrate, use the expected number of exceedances to plan a larger simulation. Increase `nsim` when the interval is too wide for the decision.
+
+## Estimate a return level
+
+`qcopmax(diagnostics = TRUE)` returns pointwise simulation intervals in rainfall units. They use order statistics from the same simulated maxima as the point estimate. Check how the interval expands when fewer draws reach the target tail. Unknown marginal or dependence parameters introduce additional uncertainty.
+
+```{r return-level-diagnostics}
+period <- c(5, 10, 20, 50, 100, 200, 500)
+level <- qcopmax(period, qgamma, params, acf)
+set.seed(613)
+slevel <- qcopmax(period, qgamma, params, acf, method = "simulation",
+                  nsim = 50000L, diagnostics = TRUE)
+```
+
+```{r return-level-plot, echo=FALSE, fig.alt="Return levels rise with return period. Simulation intervals in millimetres are wider at longer periods."}
+plot(period, level, log = "x", type = "l", lwd = 2.4, las = 1,
+     ylim = range(level, slevel$lower, slevel$upper), col = colors["integration"],
+     xlab = "Return period (14-day blocks)", ylab = "Daily rainfall return level (mm)")
+arrows(period, slevel$lower, period, slevel$upper, angle = 90, code = 3, length = 0.04,
+       col = colors["simulation"])
+points(period, slevel$estimate, pch = 19, col = colors["simulation"])
+legend("topleft", bty = "n", legend = c("Integration", "Simulation with 95% interval"),
+       col = colors[1:2], lty = c(1, NA), pch = c(NA, 19), lwd = 2)
+```
+
+## Count exceedances within a block
+
+`pexceedcount()` estimates the probability of at least a given number of days above a threshold. A count of one answers the block-maximum question. A count of three answers how often at least three days exceed the threshold anywhere in the block. The independent baseline uses the same marginal, so differences reflect how dependence changes the distribution of counts.
+
+```{r counts}
+required <- 1:6
+threshold <- 12
+set.seed(614)
+sim_counts <- pexceedcount(threshold, pgamma, params, acf, min_count = required,
+                          method = "simulation", nsim = 50000L)
+beta_counts <- pexceedcount(threshold, pgamma, params, acf, min_count = required)
+iid_counts <- pexceedcount(threshold, pgamma, params, c(1, rep(0, 13)), min_count = required)
+```
+
+```{r count-plot, echo=FALSE, fig.alt="Probability of at least one through six exceedances. Dependence raises the probability of several exceedances and lowers the probability of at least one in this example."}
+curves <- cbind(as.vector(sim_counts), as.vector(beta_counts), as.vector(iid_counts))
+count_colors <- c(colors[c("simulation", "beta_binomial")], "#64748B")
+matplot(required, curves, log = "y", type = "b", lty = c(1, 2, 3), pch = c(19, 17, 15),
+        col = count_colors, lwd = 2, las = 1, xaxt = "n",
+        xlab = "Minimum days exceeding 12 mm", ylab = "Probability per 14-day block")
+axis(1, required)
+legend("topright", bty = "n", legend = c("Gaussian simulation", "Beta-binomial", "Independent"),
+       col = count_colors, lty = c(1, 2, 3), pch = c(19, 17, 15), lwd = 2)
+```
+
+Choose the count that matches the decision. In this example positive dependence leaves more blocks with zero exceedances and makes a block with many exceedances more likely. Check the beta-binomial approximation at the relevant count, since agreement for at least one exceedance gives limited information about larger counts.

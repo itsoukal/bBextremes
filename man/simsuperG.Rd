@@ -2,6 +2,7 @@
 % Please edit documentation in R/simsuperG.R
 \name{simsuperG}
 \alias{simsuperG}
+\alias{fitSimsuperG}
 \title{Fast simulation of stationary univariate processes with any marginal distribution and autocorrelation structure}
 \usage{
 simsuperG(
@@ -14,6 +15,17 @@ simsuperG(
   polydeg = if (NatafIntMethod == "auto") min(3, NoEval - 1) else 0,
   stand = 0,
   fft = NULL,
+  ...,
+  fit = NULL
+)
+
+fitSimsuperG(
+  ACF,
+  dist,
+  params,
+  NatafIntMethod = "auto",
+  NoEval = 9,
+  polydeg = if (NatafIntMethod == "auto") min(3, NoEval - 1) else 0,
   ...
 )
 }
@@ -47,9 +59,16 @@ when \code{fft = FALSE}.}
 
 \item{...}{Additional arguments for \code{NatafInvD()}, such as \code{K}
 and \code{M} for the Hermite method.}
+
+\item{fit}{A calibration returned by \code{fitSimsuperG()}. Supply
+\code{fit} to reuse the same marginal and autocorrelation across draws.
+The marginal, ACF, and calibration arguments are supplied when making
+the fit.}
 }
 \value{
-A list with the Nataf fit (\code{nataf}), Gaussian autocorrelation
+\code{fitSimsuperG()} returns a calibration containing the
+marginal and the Nataf fit. \code{simsuperG()} returns a list with the
+Nataf fit (\code{nataf}), Gaussian autocorrelation
 (\code{acfz}), and simulated values on the Gaussian (\code{Z}), uniform
 (\code{U}), and target marginal (\code{X}) scales. For multiple
 realizations, \code{Z} and \code{U} have one column per realization and
@@ -60,4 +79,6 @@ Fast simulation of stationary univariate processes with any marginal distributio
 }
 \examples{
 simsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list())
+fit <- fitSimsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list())
+simsuperG(n = 2, fit = fit)
 }

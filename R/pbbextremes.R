@@ -24,43 +24,96 @@ pbbextremes <- function(q, dist, params, ACSn, fast = 0) {
 
 beta_binomial_max_cdf <- function(u, acf, fast) {
   k <- length(acf)
-  cdf <- u
-  correlations <- rep(NA_real_, length(u))
-  interior <- which(u > 0 & u < 1)
-  if (k == 1L || !length(interior)) return(list(Pnew = cdf, rbbk = correlations))
-  rho <- acf[-1L]
-  if (all(rho == 0)) {
-    correlations[interior] <- 0
-    return(list(Pnew = u^k, rbbk = correlations))
-  }
-  if (all(rho == 1)) {
-    correlations[interior] <- 1
-    return(list(Pnew = cdf, rbbk = correlations))
-  }
+  correlations <- beta_binomial_correlations(u, acf, fast, k)[, 1L]
+  list(Pnew = beta_binomial_probability(u, correlations, k), rbbk = correlations)
+}
 
-  lag <- seq_len(k - 1L)
-  weights <- 2 * (1 - lag / k) / (k - 1)
+beta_binomial_correlations <- function(u, acf, fast, sizes) {
+  result <- matrix(NA_real_, nrow = length(u), ncol = length(sizes))
+  interior <- which(u > 0 & u < 1)
+  if (!length(interior)) return(result)
+
+  useful <- which(sizes > 1L)
+  lags <- lapply(sizes[useful] - 1L, seq_len)
+  needed <- logical(length(useful))
+  for (j in seq_along(useful)) {
+    rho <- acf[lags[[j]] + 1L]
+    if (all(rho == 0)) {
+      result[interior, useful[j]] <- 0
+    } else if (all(rho == 1)) {
+      result[interior, useful[j]] <- 1
+    } else {
+      needed[j] <- TRUE
+    }
+  }
+  if (!any(needed)) return(result)
+
+  lags <- lags[needed]
+  cols <- useful[needed]
+  weights <- Map(function(lag, k) 2 * (1 - lag / k) / (k - 1), lags, sizes[cols])
+  rho <- acf[seq_len(max(sizes[cols]))][-1L]
   tail <- pmin(u[interior], 1 - u[interior])
   thresholds <- unique(tail)
-  means <- vapply(thresholds, function(p) {
-    sum(weights * threshold_correlations(p, rho, fast))
-  }, numeric(1))
-  means[abs(means) < 8 * .Machine$double.eps] <- 0
-  correlations[interior] <- pmin(1, means[match(tail, thresholds)])
+  means <- matrix(0, nrow = length(thresholds), ncol = length(cols))
+  # Limit temporary storage for long blocks and large threshold grids.
+  batch_size <- max(1L, floor(2e5 / length(rho)))
+  for (start in seq.int(1L, length(thresholds), by = batch_size)) {
+    rows <- seq.int(start, min(length(thresholds), start + batch_size - 1L))
+    grid <- threshold_correlation_grid(thresholds[rows], rho, fast)
+    for (j in seq_along(cols)) {
+      prefix <- if (length(lags[[j]]) == length(rho)) grid else grid[lags[[j]], , drop = FALSE]
+      means[rows, j] <- colSums(prefix * weights[[j]])
+    }
+  }
 
+  means[abs(means) < 8 * .Machine$double.eps] <- 0
+  means[means > 1] <- 1
+  result[interior, cols] <- means[match(tail, thresholds), , drop = FALSE]
+  result
+}
+
+threshold_correlation_grid <- function(p, rho, fast) {
+  if (fast != 0 || length(p) == 1L) {
+    values <- vapply(p, threshold_correlations, numeric(length(rho)), rho = rho, fast = fast)
+    return(matrix(values, nrow = length(rho)))
+  }
+
+  result <- matrix(0, nrow = length(rho), ncol = length(p))
+  result[rho == 1, ] <- 1
+  result[rho == -1, ] <- rep(-p / (1 - p), each = sum(rho == -1))
+  regular <- which(rho != 0 & abs(rho) < 1)
+  if (length(regular)) {
+    probability <- rep(p, each = length(regular))
+    z <- rep(qnorm(p), each = length(regular))
+    correlations <- rep(rho[regular], times = length(p))
+    joint <- pmin(probability, pmax(0, pbivnorm::pbivnorm(z, z, correlations)))
+    correlation <- (joint / probability - probability) / (1 - probability)
+    result[regular, ] <- sign(correlations) * pmax(0, sign(correlations) * correlation)
+  }
+  result
+}
+
+beta_binomial_probability <- function(u, correlations, k) {
+  cdf <- u
   independent <- which(correlations == 0)
   cdf[independent] <- u[independent]^k
-  for (i in which(correlations > 0)) {
-    rho_i <- correlations[i]
-    # Each factor is the probability of another non-exceedance given
-    # the earlier non-exceedances.
-    exceedance <- (1 - u[i]) * (1 - rho_i) / (1 - rho_i + lag * rho_i)
-    cdf[i] <- exp(log(u[i]) + sum(log1p(-exceedance)))
+  dependent <- which(correlations > 0 & correlations < 1)
+  if (length(dependent)) {
+    lag <- seq_len(k - 1L)
+    for (i in dependent) {
+      cdf[i] <- exp(beta_binomial_log_zero(log(u[i]), 1 - u[i], correlations[i], lag))
+    }
   }
   negative <- which(correlations < 0)
   if (length(negative)) {
     cdf[negative] <- NA_real_
     warning("Negative mean indicator correlations are outside the beta-binomial model. See pcopmax().")
   }
-  list(Pnew = cdf, rbbk = correlations)
+  cdf
+}
+
+beta_binomial_log_zero <- function(log_u, tail, rho, lag) {
+  # Conditional probability of an exceedance given the earlier non-exceedances.
+  exceedance <- tail * (1 - rho) / (1 - rho + lag * rho)
+  log_u + sum(log1p(-exceedance))
 }

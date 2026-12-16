@@ -8,14 +8,15 @@ Maintainer: Ioannis Tsoukalas <itsoukal@mail.ntua.gr>
 Description: Estimates block-maximum distributions for stationary time series
     with a specified marginal distribution and Gaussian copula dependence.
     Compares beta-binomial and autoregressive approximations with multivariate
-    Gaussian probabilities and an independent baseline. Simulates non-Gaussian
-    time series and extracts empirical block maxima.
+    Gaussian probabilities and an independent baseline. Computes return levels
+    and exceedance count probabilities, simulates non-Gaussian time series
+    and extracts empirical block maxima.
 License: GPL-3
 Encoding: UTF-8
 URL: https://github.com/itsoukal/bBextremes
 Imports:
     DEoptim,
-    mvtnorm,
+    mvtnorm (>= 1.2-0),
     pbivnorm,
     pracma,
     stats,

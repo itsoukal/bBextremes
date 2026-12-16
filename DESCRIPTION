@@ -5,9 +5,14 @@ Version: 0.1.0
 Authors@R: c( person("Ioannis", "Tsoukalas", role = c("aut", "cre", "ctb"), email = "itsoukal@mail.ntua.gr") )
 Author: Ioannis Tsoukalas [aut, cre, ctb]
 Maintainer: Ioannis Tsoukalas <itsoukal@mail.ntua.gr>
-Description: Estimate the distribution of extremes (maxima) of a Nataf-based (Gaussian copula) process with any marginal distribution and autocorrelation structure (ACS) using an approximation based on the beta-Binomial distribution.
+Description: Estimates block-maximum distributions for stationary time series
+    with a specified marginal distribution and Gaussian copula dependence.
+    Compares beta-binomial and autoregressive approximations with multivariate
+    Gaussian probabilities and an independent baseline. Simulates non-Gaussian
+    time series and extracts empirical block maxima.
 License: GPL-3
 Encoding: UTF-8
+URL: https://github.com/itsoukal/bBextremes
 Imports:
     DEoptim,
     mvtnorm,
@@ -15,5 +20,8 @@ Imports:
     stats,
     SuperGauss (>= 2.0.0)
 Suggests:
-    anySim (>= 0.13.0)
+    anySim (>= 0.13.0),
+    knitr,
+    rmarkdown
+VignetteBuilder: knitr
 RoxygenNote: 7.3.2

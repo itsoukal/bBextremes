@@ -2,18 +2,22 @@
 % Please edit documentation in R/Gaussian2binary.R
 \name{Gaussian2binary}
 \alias{Gaussian2binary}
-\title{Fast estimation of equivelant correlation coefficients for Bernoulli processes}
+\title{Approximate correlations for thresholded Gaussian processes}
 \usage{
 Gaussian2binary(P, ACSn)
 }
 \arguments{
-\item{P}{parameter of Bernoulli process}
+\item{P}{Bernoulli probability strictly between 0 and 1.}
 
-\item{ACSn}{A vector, with the equivelant (i.e., Gaussian) autocorrelation structure.}
+\item{ACSn}{Gaussian autocorrelation vector including lag zero.}
 }
 \value{
-vector of equivelant correlation coefficients
+Bernoulli correlations including lag zero. Negative correlations
+are evaluated by bivariate normal integration.
 }
 \description{
-Fast estimation of equivelant correlation coefficients for Bernoulli processes
+Approximate correlations for thresholded Gaussian processes
+}
+\examples{
+Gaussian2binary(0.7, 0.6^(0:5))
 }

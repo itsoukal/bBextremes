@@ -1,30 +1,26 @@
-#' Function to exctract block-maxima
+#' Extract block maxima
 #'
 #' @param x a vector with the time series (not xts)
-#' @param k length of block
-#' @param n number of blocks
+#' @param k Positive integer giving the length of a block.
+#' @param n Nonnegative integer giving the number of blocks.
 #' @param fun function to apply (default is max)
 #'
-#' @return
+#' @return A vector with the summary of each block.
 #' @export
 #'
 #' @examples
-blockmaxxer=function(x, k, n, fun=max) {
-  # x: a vector with the time series (not xts)
-  # k: length of block
-  # n: number of block
-
-  if (length(x)!=(k*n))
-  {
-    print(paste0('The length of the time series is not equal with k*n'))
-    break()
-  } else {
-    start=seq(from=1, to = (k*n), by = k)
-    end=seq(from=k, to = (k*n), by = k)
-    maxx=rep(NA, n)
-    for (i in 1:n) {
-      maxx[i]=fun(x[start[i]:end[i]])
-    }
+#' blockmaxxer(1:12, k = 4, n = 3)
+blockmaxxer <- function(x, k, n, fun = max) {
+  if (!is_whole_number(k, 1) || !is_whole_number(n, 0)) {
+    stop("k must be a positive integer and n a nonnegative integer.")
   }
-  return(maxx)
+  if (length(x) != as.double(k) * n) {
+    stop("The length of x must equal k * n.")
+  }
+  summaries <- rep(NA, n)
+  for (i in seq_len(n)) {
+    end <- i * as.double(k)
+    summaries[i] <- fun(x[seq.int(end - k + 1, end)])
+  }
+  summaries
 }

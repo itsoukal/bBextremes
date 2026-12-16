@@ -21,7 +21,7 @@ rzi(n, Distr, p0, ...)
 
 \item{Distr}{The name (as a function) of the continuous distribution model.}
 
-\item{p0}{Probability of zero values (i.e., zero-inflation).}
+\item{p0}{A single probability of zero values in \code{[0, 1]}.}
 
 \item{...}{Additional named arguments containing the continuous distribution parameters}
 
@@ -47,19 +47,8 @@ p=seq(0,1,0.01)
 x=qzi(p, Distr = qgamma, p0=0.7, shape=0.5, scale=1)
 plot(x, p)
 
-## Generate 100000 random variables with p0=0.7 and
-## Gamma distribution for the continoous part.
-X=rzi1000, qgamma, p0=0.7, shape=0.5, scale=1)
+## Generate 1000 random variables with a Gamma continuous component.
+X=rzi(1000, qgamma, p0=0.7, shape=0.5, scale=1)
 hist(X)
-
-## Generate 100000 random variables with p0=0.7 and
-## Burr type XII distribution for the continuous part.
-## The actuar package is required, since it contains
-## the d,p,q,r functions of the Burr type XII distribution.
-require(actuar)
-X=rzi(1000, qburr, p0=0.7, shape1=5, shape2=1, scale=1)
-hist(X)
-plot(sort(X[X>0]), 1-ppoints(X[X>0], a=0), log='xy',
-xlab = 'x', ylab = 'P[X>x]', main='Prob of exceedance plot')
 
 }

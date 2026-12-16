@@ -2,46 +2,69 @@
 #'
 #' @param n number of realizations
 #' @param ACF A vector with the target autocorrelation structure (including lag-0, i.e., 1). The length of the ACF vector should be equal to that of the time series to be generated.
-#' @param dist A string indicating the quantile function of the target marginal distribution (i.e., the ICDF).
+#' @param dist Marginal quantile function or its name.
 #' @param params 	A named list with the parameters of the target distribution.
-#' @param NatafIntMethod A string ("GH", "Int", or "MC"), indicating the intergation method, to resolve the Nataf integral. Currently only "GH" is implemented.
+#' @param NatafIntMethod Nataf integration method. See \code{NatafInvD}.
 #' @param NoEval 	A scalar indicating (default: 9) the number of evaluation points for the integration methods.
 #' @param polydeg A scalar indicating the order of the fitted polynomial. If polydeg=0, then another curve is fitted.
-#' @param stand Boolean indicator (TRUE or default: FALSE) whether or not standardization is performed.
+#' @param stand If \code{TRUE}, center and scale each Gaussian realization
+#' by its sample mean and standard deviation before applying the marginal
+#' transformation. The default uses the standard normal CDF directly.
 #'
-#' @return A list with 5 elements. Two (2) that concern the Nataf transofrmation (i.e., nataf and acfz), and three (3) that regard the generated time series (in vector format): X: The final time series at the actual domain with the target marginal distribution and correlation structure; Z: The auxiliary Gaussian time series at the Gaussian domain and; U: The auxiliary uniform time series at the Copula domain (i.e., in [0,1]).
+#' @return A list with the Nataf fit (\code{nataf}), Gaussian autocorrelation
+#' (\code{acfz}), and simulated values on the Gaussian (\code{Z}), uniform
+#' (\code{U}), and target marginal (\code{X}) scales. For multiple
+#' realizations, \code{Z} and \code{U} have one column per realization and
+#' \code{X} concatenates the realizations in column order.
 #' @export
 #'
 #' @examples
-simsuperG=function(n=1, ACF, dist, params, NatafIntMethod = "GH",
-                   NoEval = 9, polydeg = 0, stand=0) {
-
-  nataf=anySim::NatafInvD(targetrho = ACF,
-                          fx = dist, fy = dist,
-                          paramlistfx = params, paramlistfy = params,
-                          NatafIntMethod = NatafIntMethod, NoEval = NoEval, polydeg = polydeg)
-
-  acfz=c(1, nataf$rzEq[-1])
-  nataf$rzEq=acfz
-  Z=SuperGauss::rSnorm(n = n, acf = acfz[1:(length(acfz)-1)], fft = FALSE)
-
-  if (stand==0) {
-    U=pnorm(q = Z, mean = mean(Z), sd=sd(Z))
-  } else {
-    U=pnorm(q = Z)
+#' simsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list(), polydeg = 1)
+simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "GH",
+                      NoEval = 9, polydeg = 0, stand = 0) {
+  ACF <- validate_acf(ACF, "ACF")
+  if (!is_whole_number(n, 1)) stop("n must be a positive integer.")
+  if (length(stand) != 1L || !(stand %in% c(FALSE, TRUE))) {
+    stop("stand must be TRUE or FALSE.")
   }
-
-  X=qFX(p = U, FX = dist, params)
-  sim=list()
-
-  sim$nataf=nataf
-  sim$acfz=acfz
-
-  sim$Z=Z
-  sim$U=U
-  sim$X=X
-
-  return(sim)
+  nataf <- NatafInvD(targetrho = ACF, fx = dist, fy = dist,
+                     paramlistfx = params, paramlistfy = params,
+                     NatafIntMethod = NatafIntMethod, NoEval = NoEval,
+                     polydeg = polydeg)
+  acfz <- nataf$rzEq
+  acfz[1L] <- 1
+  if (any(!is.finite(acfz))) {
+    stop("The target ACF contains correlations outside the fitted Nataf range.")
+  }
+  nataf$rzEq <- acfz
+  if (all(acfz == 1) || (length(acfz) > 1L &&
+      all(acfz == (-1)^(seq_along(acfz) - 1L)))) {
+    Z <- acfz %o% rnorm(n)
+  } else {
+    Z <- SuperGauss::rnormtz(n = n, acf = acfz, fft = FALSE)
+  }
+  if (any(!is.finite(Z))) {
+    stop("The fitted Gaussian ACF could not generate a finite realization.")
+  }
+  Z <- matrix(Z, nrow = length(acfz), ncol = n)
+  transform <- Z
+  if (stand) {
+    spread <- apply(Z, 2L, sd)
+    if (any(!is.finite(spread) | spread == 0)) {
+      stop("Standardization requires at least two distinct values in each realization.")
+    }
+    transform <- scale(Z, scale = spread)
+  }
+  U <- normal_probabilities(transform)
+  X <- qFX(as.vector(U), dist, params)
+  if (length(X) != length(Z)) {
+    stop("The marginal quantile function must return one value per probability.")
+  }
+  if (n == 1L) {
+    Z <- as.vector(Z)
+    U <- as.vector(U)
+  }
+  list(nataf = nataf, acfz = acfz, Z = Z, U = U, X = X)
 }
 
 # N=6*24*365*100

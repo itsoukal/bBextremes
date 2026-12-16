@@ -9,13 +9,16 @@ qFX(p = ppoints(1000, a = 0), FX, PFX)
 \arguments{
 \item{p}{vector of probabilities}
 
-\item{FX}{quantile function (character, e.g., qgamma)}
+\item{FX}{A quantile function or its name, such as \code{"qgamma"}.}
 
-\item{PFX}{a list with distribution's ICDF (as function) and parameters}
+\item{PFX}{A list of arguments for the quantile function.}
 }
 \value{
 vector of quantiles
 }
 \description{
 Quantile function (Inverse cumulative distribution function)
+}
+\examples{
+qFX(c(0.5, 0.95), "qgamma", list(shape = 2))
 }

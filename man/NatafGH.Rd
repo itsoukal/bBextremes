@@ -9,17 +9,18 @@ NatafGH(rho, fx, fy, paramlistfx, paramlistfy, nodes = 21, prune = 0)
 \arguments{
 \item{rho}{A scalar or vector of correlation coefficients (i.e., in seq(from=0, to=1, by=0.1)).}
 
-\item{fx}{A string indicating the quantile function of the distribution (i.e., the ICDF).}
+\item{fx}{A marginal quantile function or its name.}
 
-\item{fy}{A string indicating the quantile function of the distribution (i.e., the ICDF).}
+\item{fy}{A marginal quantile function or its name.}
 
 \item{paramlistfx}{A named list with the parameters of the distribution.}
 
 \item{paramlistfy}{A named list with parameters of the distribution.}
 
-\item{nodes}{A scalar indicating the number of nodes for Gauss-Hermite integration (default: nodes=21).}
+\item{nodes}{Number of quadrature nodes per dimension, at least 2.}
 
-\item{prune}{A scalar in (0,1) indicating the percentage of pruning for Gauss-Hermite integration (default: nodes=0).}
+\item{prune}{Fraction of the smallest quadrature weights to prune, in
+\code{[0, 1)}. A value of 0 keeps all nodes.}
 }
 \value{
 A vector of correlation coefficients in the actual domain

@@ -9,7 +9,7 @@
 #' @param p Vector of probabilities.
 #' @param n Number of observations. If length(n) > 1, the length is taken to be the number required.
 #' @param Distr The name (as a function) of the continuous distribution model.
-#' @param p0 Probability of zero values (i.e., zero-inflation).
+#' @param p0 A single probability of zero values in \code{[0, 1]}.
 #' @param ... Additional named arguments containing the continuous distribution parameters
 #'
 #' @name zi
@@ -29,71 +29,66 @@
 #' x=qzi(p, Distr = qgamma, p0=0.7, shape=0.5, scale=1)
 #' plot(x, p)
 #'
-#' ## Generate 100000 random variables with p0=0.7 and
-#' ## Gamma distribution for the continoous part.
-#' X=rzi1000, qgamma, p0=0.7, shape=0.5, scale=1)
+#' ## Generate 1000 random variables with a Gamma continuous component.
+#' X=rzi(1000, qgamma, p0=0.7, shape=0.5, scale=1)
 #' hist(X)
 #'
-#' ## Generate 100000 random variables with p0=0.7 and
-#' ## Burr type XII distribution for the continuous part.
-#' ## The actuar package is required, since it contains
-#' ## the d,p,q,r functions of the Burr type XII distribution.
-#' require(actuar)
-#' X=rzi(1000, qburr, p0=0.7, shape1=5, shape2=1, scale=1)
-#' hist(X)
-#' plot(sort(X[X>0]), 1-ppoints(X[X>0], a=0), log='xy',
-#' xlab = 'x', ylab = 'P[X>x]', main='Prob of exceedance plot')
-#'
-dzi=function(x,Distr,p0,...) {
-  y=rep(NA,length(x))
-
-  for (i in 1:length(x)){
-  if (x[i]==0){
-    y[i]=p0
-  }else {
-    y[i]=(1-p0)*Distr(x[i],...)
+dzi <- function(x, Distr, p0, ...) {
+  validate_p0(p0)
+  y <- rep(0, length(x))
+  y[is.na(x)] <- x[is.na(x)]
+  y[which(x == 0)] <- p0
+  positive <- which(x > 0)
+  for (i in positive) {
+    if (p0 < 1) y[i] <- (1 - p0) * Distr(x[i], ...)
   }
-  }
-
-  return(y)
+  y
 }
 
 #' @rdname zi
 #' @export
 
-pzi=function(q, Distr, p0,...) {
-  y=rep(NA,length(q))
-
-  for (i in 1:length(q)){
-    y[i]=(1-p0)*Distr(q[i],...)+p0
-
+pzi <- function(q, Distr, p0, ...) {
+  validate_p0(p0)
+  y <- rep(0, length(q))
+  y[is.na(q)] <- q[is.na(q)]
+  y[which(q == 0)] <- p0
+  positive <- which(q > 0)
+  for (i in positive) {
+    y[i] <- if (p0 == 1) 1 else p0 + (1 - p0) * Distr(q[i], ...)
   }
-
-  return(y)
+  y
 }
 
 #' @rdname zi
 #' @export
 
-qzi=function(p, Distr, p0,...) {
-  y=rep(NA,length(p))
-
-  for (i in 1:length(p)){
-    if (p[i]<=p0){
-      y[i]=0
-    }else {
-      u=(p[i]-p0)/(1-p0)
-      y[i]=Distr(u,...)
-    }
+qzi <- function(p, Distr, p0, ...) {
+  validate_p0(p0)
+  y <- rep(0, length(p))
+  y[is.na(p)] <- p[is.na(p)]
+  invalid <- which(p < 0 | p > 1)
+  if (length(invalid)) {
+    y[invalid] <- NaN
+    warning("NaNs produced")
   }
-
-  return(y)
+  for (i in which((p > p0 | (p == 0 & p0 == 0)) & p <= 1)) {
+    y[i] <- Distr((p[i] - p0) / (1 - p0), ...)
+  }
+  y
 }
 
 #' @rdname zi
 #' @export
 
-rzi=function(n, Distr, p0, ...) {
-  y=qzi(p = runif(n), Distr = Distr, p0 = p0, ...)
-  return(y)
+rzi <- function(n, Distr, p0, ...) {
+  validate_p0(p0)
+  qzi(runif(n), Distr, p0, ...)
+}
+
+validate_p0 <- function(p0) {
+  if (!is.numeric(p0) || length(p0) != 1L ||
+      !is.finite(p0) || p0 < 0 || p0 > 1) {
+    stop("p0 must be a single probability in [0, 1].")
+  }
 }

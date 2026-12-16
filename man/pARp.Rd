@@ -7,19 +7,28 @@
 pARp(q, dist, params, ACSn, k, p, fast = 0)
 }
 \arguments{
-\item{ACSn}{A vector, with the equivelant (i.e., Gaussian) autocorrelation structure.}
+\item{q}{Vector of block-maximum thresholds.}
+
+\item{dist}{Marginal CDF function or distribution function name, as in \code{pFX}.}
+
+\item{params}{List of arguments for the marginal CDF.}
+
+\item{ACSn}{Gaussian autocorrelation vector including lag zero.}
 
 \item{k}{duration (e.g., 365) or block length}
 
 \item{p}{AR(p) model order}
 
-\item{fast}{Boolean, TRUE or FALSE, indicating whether to use or not an approximation of the bivariate Gaussian copula (default valueis FALSE)}
-
-\item{u}{vector of probabilities}
+\item{fast}{Method for the threshold-indicator correlations. See \code{acfOT}.}
 }
 \value{
-vector of probabilities
+Vector of block-maximum CDF probabilities from the beta-binomial
+and order-\code{p} Markov approximations. The block length must be at least
+\code{p}.
 }
 \description{
 Distribution of extremes (maxima) of a stochastic process with AR(p) autocorrelation structure and any marginal distribution
+}
+\examples{
+pARp(c(-1, 0, 1), "pnorm", list(), ACSn = c(1, 0.6, 0.36), k = 10, p = 2)
 }

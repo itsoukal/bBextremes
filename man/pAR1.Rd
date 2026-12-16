@@ -7,19 +7,23 @@
 pAR1(q, dist, params, rhoz, k)
 }
 \arguments{
-\item{dist}{quantile function (character, e.g., qgamma)}
+\item{q}{Vector of block-maximum thresholds.}
 
-\item{params}{a list with distribution's CDF (as function) and parameters}
+\item{dist}{Marginal CDF function or distribution function name, as in \code{pFX}.}
+
+\item{params}{List of arguments for the marginal CDF.}
 
 \item{rhoz}{A scalar, with the lag-1 equivelant (i.e., Gaussian) correlation coefficient}
 
 \item{k}{duration (e.g., 365) or block length}
-
-\item{u}{vector of probabilities}
 }
 \value{
-vector of probabilities
+Vector of block-maximum CDF probabilities. The calculation uses a
+first-order Markov approximation for the threshold indicators.
 }
 \description{
 Distribution of extremes (maxima) of a stochastic process with AR(1) autocorrelation structure and any marginal distribution
+}
+\examples{
+pAR1(c(-1, 0, 1), "pnorm", list(), rhoz = 0.6, k = 10)
 }

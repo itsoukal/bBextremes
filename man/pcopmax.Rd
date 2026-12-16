@@ -4,16 +4,24 @@
 \alias{pcopmax}
 \title{Distribution of extremes (maxima) of a stochastic process with any autocorrelation structure (ACS) using Copulas}
 \usage{
-pcopmax(q, dist, params, ACSn = ARTApar$ACSn)
+pcopmax(q, dist, params, ACSn)
 }
 \arguments{
-\item{ACSn}{A vector, with the equivelant (i.e., Gaussian) autocorrelation structure.}
+\item{q}{Vector of block-maximum thresholds.}
 
-\item{u}{vector of probabilities}
+\item{dist}{Marginal CDF function or distribution function name, as in \code{pFX}.}
+
+\item{params}{List of arguments for the marginal CDF.}
+
+\item{ACSn}{Gaussian autocorrelation vector including lag zero. Its length
+is the block size.}
 }
 \value{
 vector of probabilities
 }
 \description{
 Distribution of extremes (maxima) of a stochastic process with any autocorrelation structure (ACS) using Copulas
+}
+\examples{
+pcopmax(c(-1, 0, 1), "pnorm", list(), ACSn = 0.6^(0:2))
 }

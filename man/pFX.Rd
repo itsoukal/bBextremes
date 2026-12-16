@@ -2,20 +2,24 @@
 % Please edit documentation in R/pFX.R
 \name{pFX}
 \alias{pFX}
-\title{cummulative distribution funcion (CDF)}
+\title{Evaluate a cumulative distribution function}
 \usage{
 pFX(q, FX, PFX)
 }
 \arguments{
 \item{q}{vector of quantiles}
 
-\item{FX}{CDF function (character, e.g., pgamma)}
+\item{FX}{A CDF function or its name, such as \code{"pgamma"}.
+A related quantile name such as \code{"qgamma"} also works.}
 
-\item{PFX}{a list with distribution's CDF (as function) and parameters}
+\item{PFX}{A list of arguments for the CDF.}
 }
 \value{
 vector of probabilities
 }
 \description{
-cummulative distribution funcion (CDF)
+Evaluate a cumulative distribution function
+}
+\examples{
+pFX(c(1, 2), "pgamma", list(shape = 2))
 }

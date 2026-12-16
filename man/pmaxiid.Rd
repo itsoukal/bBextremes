@@ -2,12 +2,12 @@
 % Please edit documentation in R/piid.R
 \name{pmaxiid}
 \alias{pmaxiid}
-\title{Cumulative distribution funtcion of the distribution of k-length block maxima under the assumption of temporal independence}
+\title{Cumulative distribution function of independent block maxima}
 \usage{
 pmaxiid(q, FX, k, asRP = 0, ...)
 }
 \arguments{
-\item{q}{a scalar denoting the return levels}
+\item{q}{Vector of block-maximum thresholds.}
 
 \item{FX}{the cumulative distribution function of distribution of the parent process}
 
@@ -21,5 +21,8 @@ pmaxiid(q, FX, k, asRP = 0, ...)
 vector of probabilities (or return periods, if asRP=1)
 }
 \description{
-Cumulative distribution funtcion of the distribution of k-length block maxima under the assumption of temporal independence
+Cumulative distribution function of independent block maxima
+}
+\examples{
+pmaxiid(2, pnorm, k = 10, asRP = TRUE)
 }

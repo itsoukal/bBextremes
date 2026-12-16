@@ -2,22 +2,25 @@
 % Please edit documentation in R/blockmaxxer.R
 \name{blockmaxxer}
 \alias{blockmaxxer}
-\title{Function to exctract block-maxima}
+\title{Extract block maxima}
 \usage{
 blockmaxxer(x, k, n, fun = max)
 }
 \arguments{
 \item{x}{a vector with the time series (not xts)}
 
-\item{k}{length of block}
+\item{k}{Positive integer giving the length of a block.}
 
-\item{n}{number of blocks}
+\item{n}{Nonnegative integer giving the number of blocks.}
 
 \item{fun}{function to apply (default is max)}
 }
 \value{
-
+A vector with the summary of each block.
 }
 \description{
-Function to exctract block-maxima
+Extract block maxima
+}
+\examples{
+blockmaxxer(1:12, k = 4, n = 3)
 }

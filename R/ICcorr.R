@@ -1,43 +1,35 @@
 #' Estimate the Intra-cluster (IC) correlation coefficient
 #'
-#' @param ACFn A vector with the autocorrelation structure (length kmax<=m)
-#' @param kmax Maximum scale (kmax<=m)
-#' @param SV Boolean (TRUE or default: FALSE) indicating if IC will be calculated in the intermidiate time scales
+#' @param ACFn An autocorrelation vector including lag zero. The default is
+#' the fractional Gaussian noise correlation with Hurst exponent 0.6.
+#' @param kmax Maximum block size, up to the length of \code{ACFn}.
+#' @param SV If \code{TRUE}, return the result at \code{kmax} only.
 #'
-#' @return The Intra-cluster (IC) correlation coefficient
+#' @return The mean off-diagonal correlation for block sizes from 1 to
+#' \code{kmax}, or a single value when \code{SV = TRUE}. The value at size 1
+#' is \code{NA}.
 #' @export
 #'
 #' @examples
 #'
-#' k=365
-#' ACF=anySim::acsCAS(param = c(3, 0.1), lag = k-1)
-#' sum(SuperGauss::toep.mult(acf = ACF, rep(1,k)) -1)/(k*(k-1))
-#' (sum(toeplitz(ACF))-k)/(k*(k-1))
-#' pracma::tic();ICcorr(ACFn = ACF, kmax = k, SV = 1);pracma::toc()
+#' ICcorr(0.6^(0:5))
+#' ICcorr(0.6^(0:5), kmax = 3, SV = TRUE)
 #'
-ICcorr=function(ACFn=acsHurst(H = 0.6, lag=99), kmax=100, SV=0) {
-  m=length(ACFn)
-  if (kmax>m){
-    print("Warning: kmax larger than maximum possible estimation from ACS")
-    break()
+ICcorr <- function(ACFn = NULL, kmax = length(ACFn), SV = 0) {
+  if (is.null(ACFn)) {
+    lag <- 0:99
+    ACFn <- (abs(lag + 1)^1.2 - 2 * lag^1.2 + abs(lag - 1)^1.2) / 2
   }
-
-  rbbK=rep(NA, kmax)
-  if (SV==0) {
-  temp=toeplitz(ACFn[1:kmax])
+  ACFn <- validate_acf(ACFn, "ACFn")
+  if (!is_whole_number(kmax, 1) || kmax > length(ACFn)) {
+    stop("kmax must be a positive integer no greater than length(ACFn).")
   }
-
-  if (SV==0) {
-    for (k in 2:kmax) {
-      Cmat=temp[1:k, 1:k]
-      rbb=(sum(Cmat)-k)/(k*(k-1))
-      rbbK[k]=rbb
-    }
-  }else {
-    # Cmat=temp[1:kmax, 1:kmax]
-    # rbb=(sum(Cmat)-kmax)/(kmax*(kmax-1))
-    # rbbK=rbb
-    rbbK=sum(SuperGauss::toep.mult(acf = ACFn, rep(1,m)) -1)/(m*(m-1))
+  if (kmax == 1) return(NA_real_)
+  lag <- seq_len(kmax - 1)
+  correlations <- ACFn[lag + 1]
+  if (SV) {
+    return(sum((1 - lag / kmax) * correlations) * 2 / (kmax - 1))
   }
-  return(rbbK)
+  k <- lag + 1
+  c(NA_real_, 2 * (cumsum(correlations) - cumsum(lag * correlations) / k) / lag)
 }

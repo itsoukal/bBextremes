@@ -1,25 +1,37 @@
 #' Distribution of extremes (maxima) of a stochastic process with AR(p) autocorrelation structure and any marginal distribution
 #'
-#' @param u vector of probabilities
-#' @param ACSn A vector, with the equivelant (i.e., Gaussian) autocorrelation structure.
+#' @param q Vector of block-maximum thresholds.
+#' @param dist Marginal CDF function or distribution function name, as in \code{pFX}.
+#' @param params List of arguments for the marginal CDF.
+#' @param ACSn Gaussian autocorrelation vector including lag zero.
 #' @param k duration (e.g., 365) or block length
 #' @param p AR(p) model order
-#' @param fast Boolean, TRUE or FALSE, indicating whether to use or not an approximation of the bivariate Gaussian copula (default valueis FALSE)
+#' @param fast Method for the threshold-indicator correlations. See \code{acfOT}.
 #'
-#' @return vector of probabilities
+#' @return Vector of block-maximum CDF probabilities from the beta-binomial
+#' and order-\code{p} Markov approximations. The block length must be at least
+#' \code{p}.
 #' @export
 #'
 #' @examples
-pARp=function(q, dist, params, ACSn, k, p, fast=0) {
-  # k>=p>=2
-
-  u=pFX(q = q, FX = dist, PFX = params)
-
-  probs=rep(NA, length(u))
-  for (i in 1:length(u)) {
-    A=pbbextremes(q = q[i], dist = dist, params = params, ACSn = ACSn[1:(p+1)], fast)$Pnew
-    B=pbbextremes(q = q[i], dist = dist, params = params, ACSn = ACSn[1:(p)], fast)$Pnew
-    probs[i]=B*(A/B)^(k-p)
+#' pARp(c(-1, 0, 1), "pnorm", list(), ACSn = c(1, 0.6, 0.36), k = 10, p = 2)
+pARp <- function(q, dist, params, ACSn, k, p, fast = 0) {
+  if (!is_whole_number(p, 1) || !is_whole_number(k, p)) {
+    stop("p and k must be positive integers with k >= p.")
   }
-  return(probs)
+  ACSn <- validate_acf(ACSn, "ACSn")
+  validate_fast(fast)
+  required <- min(k, p + 1)
+  if (length(ACSn) < required) {
+    stop("ACSn must include lag zero and at least ", required - 1, " further lags.")
+  }
+  u <- marginal_probabilities(q, dist, params)
+  upper <- beta_binomial_max_cdf(u, ACSn[seq_len(required)], fast)$Pnew
+  if (k == required) return(upper)
+  lower <- beta_binomial_max_cdf(u, ACSn[seq_len(p)], fast)$Pnew
+  active <- which(lower > 0)
+  upper[active] <- lower[active] * (upper[active] / lower[active])^(k - p)
+  upper[which(lower == 0)] <- 0
+  upper[is.na(lower)] <- lower[is.na(lower)]
+  upper
 }

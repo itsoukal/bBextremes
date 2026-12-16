@@ -19,28 +19,29 @@ NatafInvD(
 \arguments{
 \item{targetrho}{A scalar or vector of target correlation coefficients.}
 
-\item{fx}{A string indicating the quantile function of the distribution (i.e., the ICDF).}
+\item{fx}{A marginal quantile function or its name.}
 
-\item{fy}{A string indicating the quantile function of the distribution (i.e., the ICDF).}
+\item{fy}{A marginal quantile function or its name.}
 
 \item{paramlistfx}{A named list with the parameters of the distribution.}
 
 \item{paramlistfy}{A named list with parameters of the distribution.}
 
-\item{NatafIntMethod}{A string ("GH", "Int", or "MC"), indicating the integration method, to resolve the Nataf integral.}
+\item{NatafIntMethod}{Integration method, one of \code{"GH"}, \code{"Int"},
+or \code{"MC"}. The latter two require the optional anySim package.}
 
-\item{NoEval}{A scalar indicating (default: 9) the number of evaluation points for the integration methods.}
+\item{NoEval}{Number of points in the calibration grid (default: 19).}
 
-\item{polydeg}{A scalar indicating the order of the fitted polynomial. If polydeg=0, then an alternative two-parameter curve is fitted (see, Papalexiou, 2018). Alternative parametric curves are used if polydeg={-1, -2, -3, -4}. Note that polydeg={-2, -4} fit three-parameter curves.}
+\item{polydeg}{Order of the fitted polynomial. Values from -4 through 0
+select the parametric curves for nonnegative targets. For signed targets
+with a nonpositive order, the sampled correlation curve is interpolated.}
 
 \item{...}{Additional named arguments for the selected "NatafIntMethod" method.}
 }
 \value{
-A named list with two elements:
-dfnataf: A dataframe that contains the pairs of Gaussian and resulting correlation coefficients, upon which the curve (polynomial or other) was fitted.
-rzEq: A vector with the equivalent correlation coefficients, that result into the target ones (i.e., targetrho).
-rxmax: A scalar, indicating the maximum possible correlation coefficient admissable by the Nataf model.
-fitpars: (Optional) In case of polydeg<=0, it returns a vector containing the optimum parameters.
+A list with the sampled correlation pairs (\code{dfnataf}), the
+Gaussian equivalents (\code{rzEq}), and the largest attainable marginal
+correlation (\code{rxmax}). A parametric fit also returns \code{fitpars}.
 }
 \description{
 Direct estimation of equivalent correlation coefficients (i.e., in the Gaussian domain).
@@ -49,40 +50,5 @@ Direct estimation of equivalent correlation coefficients (i.e., in the Gaussian 
 Avoid the use of the "GH" method (i.e., NatafIntMethod='GH'), when the marginals are discrete.
 }
 \examples{
-## The case of two identrical zero-inflated (i.e., mixed) distributions,
-## with p0=0.9 a Gamma distribution
-## for the continuous part with shape=0.1 and scale=1.
-\dontrun{
-fx=fy='qzi'
-pfx=pfy=list(Distr=qgamma, p0=0.9, shape=0.1, scale=1)
-rhoz=seq(from=0, to=1 , length.out = 21)
-rhox=NatafInt(rho = rhoz, fx = fx, fy = fy, paramlistfx = pfx, paramlistfy = pfy)
-plot(rhox,rhoz, col='red', pch=19); abline(0,1)
-rhotarget=seq(from=0.0001, to=0.9999 , length.out = 210)
-req=NatafInvD(targetrho = rhotarget, fx = fx, fy = fy, paramlistfx = pfx, paramlistfy = pfy,
-              NatafIntMethod = 'GH', polydeg=8, NoEval = 9)
-points(rhotarget, req, col='blue', pch=17);
-
-req=NatafInvD(targetrho = rhotarget, fx = fx, fy = fy, paramlistfx = pfx, paramlistfy = pfy,
-              NatafIntMethod = 'GH', polydeg=8, NoEval = 9)
-points(rhotarget, req, col='green')
-}
-## The case with identical Bernoulli distributions, with size=1 and prob=0.2.
-
-\dontrun{
-fx=fy='qbinom'
-pfx=pfy=list(size=1, prob=0.2)
-rhoz=seq(from=0, to=1 , length.out = 21)
-rhox=NatafInt(rho = rhoz, fx = fx, fy = fy, paramlistfx = pfx, paramlistfy = pfy)
-plot(rhox,rhoz, col='red', pch=19); abline(0,1)
-rhotarget=seq(from=0.0001, to=0.9999 , length.out = 210)
-req=NatafInvD(targetrho = rhotarget, fx = fx, fy = fy, paramlistfx = pfx, paramlistfy = pfy,
-              NatafIntMethod = 'Int', polydeg=8, NoEval = 9)$rzEq
-points(rhotarget, req, col='blue', pch=17);
-
-req2=NatafInvD(targetrho = rhotarget, fx = fx, fy = fy, paramlistfx = pfx, paramlistfy = pfy,
-              NatafIntMethod = 'Int', polydeg=8, NoEval = 9)$rzEq
-points(rhotarget, req2, col='green')
-}
-
+NatafInvD(c(-0.2, 0, 0.6), "qnorm", "qnorm", list(), list(), polydeg = 1)
 }

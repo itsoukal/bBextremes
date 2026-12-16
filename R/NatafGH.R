@@ -4,12 +4,13 @@
 #' given the equivalent correlation coefficients (i.e., in the Gaussian domain).
 #'
 #' @param rho A scalar or vector of correlation coefficients (i.e., in seq(from=0, to=1, by=0.1)).
-#' @param fx A string indicating the quantile function of the distribution (i.e., the ICDF).
-#' @param fy A string indicating the quantile function of the distribution (i.e., the ICDF).
+#' @param fx A marginal quantile function or its name.
+#' @param fy A marginal quantile function or its name.
 #' @param paramlistfx A named list with the parameters of the distribution.
 #' @param paramlistfy A named list with parameters of the distribution.
-#' @param nodes A scalar indicating the number of nodes for Gauss-Hermite integration (default: nodes=21).
-#' @param prune A scalar in (0,1) indicating the percentage of pruning for Gauss-Hermite integration (default: nodes=0).
+#' @param nodes Number of quadrature nodes per dimension, at least 2.
+#' @param prune Fraction of the smallest quadrature weights to prune, in
+#' \code{[0, 1)}. A value of 0 keeps all nodes.
 #'
 #' @return A vector of correlation coefficients in the actual domain
 #' @note Avoid the use of this function, when the marginal(s) are discrete.
@@ -37,62 +38,35 @@
 #' paramlistfy = pfy, nodes = 21, prune = 0)
 #' plot(rhoz,rhox); abline(0,1)
 #' }
-NatafGH=function(rho, fx, fy, paramlistfx, paramlistfy, nodes=21, prune=0){
-
-  Rx=rho
-  Index0=which(rho==0)
-
-  for (t in 1:length(rho)){
-
-    sig <- matrix(data = c(1, rho[t], rho[t], 1), nrow = 2, ncol = 2)
-    pts <- mgauss.hermite(nodes, mu=c(0,0), sigma=sig, prune=prune)
-
-    u=pnorm(pts$points)
-	  u=ifelse(u==1, 0.999, u)
-
-    funcall1 <- as.call(c(as.name(fx), list(u[, 1]), paramlistfx))
-    funcall2 <- as.call(c(as.name(fy), list(u[, 2]), paramlistfy))
-    x1=eval(funcall1)
-    x2=eval(funcall2)
-    Rx[t]=cov.wt(cbind(x1,x2), wt = pts$weights, cor = T, method='ML')$cor[1,2]
-    # print(Rx[t])
-    Rx[Index0]=0
+NatafGH <- function(rho, fx, fy, paramlistfx, paramlistfy, nodes = 21, prune = 0) {
+  if (!is.numeric(rho) || any(abs(rho) > 1, na.rm = TRUE)) {
+    stop("rho must contain correlations in [-1, 1].")
   }
-  return(Rx)
-}
-
-## @title Compute the multivariate Gaussian quadrature points
-## @description Compute the multivariate Gaussian quadrature points.
-##
-## @param n Number of points each dimension before pruning.
-## @param mu The mean vector.
-## @param sigma The covariance matrix.
-## @param prune Value specifing the fraction to prune (NULL - no pruning; must be in [0-1])
-mgauss.hermite <- function(n, mu, sigma, prune=NULL) {
-  if(!all(dim(sigma) == length(mu)))
-    stop("mu and sigma have nonconformable dimensions")
-
-  dm  <- length(mu)
-  # gh  <- gauss.hermite(n)
-  gh=pracma::gaussHermite(n)
-  gh$w=gh$w/sqrt(pi) # use this (1)
-  gh=cbind(gh$x*sqrt(2),gh$w) # use this (1)
-  # gh=cbind(gh$x*sqrt(2),gh$w/sum(gh$w)) # instead of (1) use only this line
-  #idx grows exponentially in n and dm
-  idx <- as.matrix(expand.grid(rep(list(1:n),dm)))
-  pts <- matrix(gh[idx,1],nrow(idx),dm)
-  wts <- apply(matrix(gh[idx,2],nrow(idx),dm), 1, prod)
-
-  ## prune
-  if(!is.null(prune)) {
-    qwt <- quantile(wts, probs=prune)
-    pts <- pts[wts > qwt,]
-    wts <- wts[wts > qwt]
+  if (!is_whole_number(nodes, 2)) stop("nodes must be an integer of at least 2.")
+  if (!is.numeric(prune) || length(prune) != 1L || !is.finite(prune) ||
+      prune < 0 || prune >= 1) {
+    stop("prune must be a single fraction in [0, 1).")
   }
-
-  ## rotate, scale, translate points
-  eig <- eigen(sigma)
-  rot <- eig$vectors %*% diag(sqrt(eig$values))
-  pts <- t(rot %*% t(pts) + mu)
-  return(list(points=pts, weights=wts))
+  active <- which(rho != 0)
+  if (!length(active)) return(rho)
+  gh <- pracma::gaussHermite(nodes)
+  points <- as.matrix(expand.grid(gh$x, gh$x)) * sqrt(2)
+  weights <- as.vector(outer(gh$w, gh$w)) / pi
+  if (prune > 0) {
+    keep <- weights > 0 & weights >= quantile(weights, prune)
+    if (sum(keep) < 2L) stop("prune leaves fewer than two quadrature points.")
+    points <- points[keep, , drop = FALSE]
+    weights <- weights[keep]
+  }
+  result <- rho
+  for (i in active) {
+    sigma <- matrix(c(1, rho[i], rho[i], 1), nrow = 2L)
+    eig <- eigen(sigma, symmetric = TRUE)
+    rotation <- eig$vectors %*% diag(sqrt(pmax(0, eig$values)))
+    u <- normal_probabilities(points %*% t(rotation))
+    x <- qFX(u[, 1L], fx, paramlistfx)
+    y <- qFX(u[, 2L], fy, paramlistfy)
+    result[i] <- cov.wt(cbind(x, y), wt = weights, cor = TRUE, method = "ML")$cor[1L, 2L]
+  }
+  pmax(-1, pmin(1, result))
 }

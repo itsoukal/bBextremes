@@ -1,10 +1,13 @@
 #' ACF of a dichotomized process
 #'
-#' @param PD A scalar (0<=PD<1), denoting probability level of the threshold at which dichotomization is applied.
-#' @param ACSn A vector, with the equivelant (i.e., Gaussian) autocorrelation structure.
-#' @param fast Boolean, TRUE or FALSE, indicating whether to use or not an approximation of the bivariate Gaussian copula (default valueis FALSE)
+#' @param PD Marginal probability of the threshold in \code{[0, 1]}.
+#' @param ACSn Gaussian autocorrelation vector including lag zero.
+#' @param fast Use numerical integration (0), the bivariate normal
+#' approximation (1), or the direct Bernoulli correlation approximation (2).
 #'
-#' @return A vector (with length equal to ACSn) with the ACF of the dichotomized process.
+#' @return The correlations at positive lags, with one entry per element of
+#' \code{ACSn[-1]}. At \code{PD = 0} or \code{PD = 1}, these are undefined and
+#' returned as \code{NA}.
 #' @export
 #'
 #' @examples
@@ -19,36 +22,38 @@
 #'  plot(acfOTfast, acfOT)
 #'  abline(0,1,col='red')
 #'
-acfOT=function(PD, ACSn, fast=0) {
-
-  PW=1-PD
-  maxlag=length(ACSn)-1
-  ACSn=ACSn
-  ACFbin=rep(NA, maxlag)
-
-  for (i in 1:maxlag) {
-
-    if (fast==0) {
-      pp=1- 2*pnorm(qnorm(PD)) + mvtnorm::pmvnorm(upper=rep(qnorm(PD), 2), lower = rep(-Inf, 2),
-                                                  sigma = matrix(c(1, ACSn[(i+1)], ACSn[(i+1)], 1), ncol=2, byrow = TRUE) )
-      ACFbin[i]=(pp[1]-PW^2)/(PW*PD)
-    } else if (fast==1){
-      pp=1- 2*pnorm(qnorm(PD)) + pbivnorm(q = qnorm(PD), rho = ACSn[(i+1)])
-      # mvtnorm::pmvnorm(upper=rep(qnorm(1-PD),2), lower = rep(-Inf,2),
-      #                                           sigma = matrix(c(1,ACSn[(i+1)],ACSn[(i+1)],1),ncol=2) )
-      ACFbin[i]=(pp[1]-PW^2)/(PW*PD)
-    } else {
-      # notice the min(PD, 1-PD)
-      ACFbin=Gaussian2binary(P = min(PD, 1-PD), ACSn)[-1]
-    }
-    # # This is the acf of the binary sequence
-    # ACFbin[i]=(pp[1]-PW^2)/(PW-PW^2)
-
-
+acfOT <- function(PD, ACSn, fast = 0) {
+  ACSn <- validate_acf(ACSn, "ACSn")
+  validate_fast(fast)
+  if (!is.numeric(PD) || length(PD) != 1L || !is.finite(PD) ||
+      PD < 0 || PD > 1) {
+    stop("PD must be a single probability in [0, 1].")
   }
-  return(ACFbin)
+  if (PD == 0 || PD == 1) return(rep(NA_real_, length(ACSn) - 1L))
+  if (fast == 2) return(Gaussian2binary(PD, ACSn)[-1L])
+  binary_correlations(min(PD, 1 - PD), ACSn[-1L], approximate = fast == 1)
 }
 
+validate_fast <- function(fast) {
+  if (length(fast) != 1L || !(fast %in% c(0, 1, 2))) {
+    stop("fast must be 0, 1, or 2.")
+  }
+}
+
+binary_correlations <- function(p, rho, approximate = FALSE) {
+  result <- numeric(length(rho))
+  result[rho == 1] <- 1
+  result[rho == -1] <- -p / (1 - p)
+  regular <- which(rho != 0 & abs(rho) < 1)
+  joint <- if (approximate) {
+    pbivnorm(qnorm(p), rho[regular])
+  } else {
+    vapply(rho[regular], function(r) normal_pair_cdf(p, r), numeric(1))
+  }
+  correlation <- (joint / p - p) / (1 - p)
+  result[regular] <- sign(rho[regular]) * pmax(0, sign(rho[regular]) * correlation)
+  result
+}
 
 # library(anySim)
 #

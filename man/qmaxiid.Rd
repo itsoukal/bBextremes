@@ -2,12 +2,12 @@
 % Please edit documentation in R/piid.R
 \name{qmaxiid}
 \alias{qmaxiid}
-\title{Quantile function (Inverse cumulative distribution funtcion) of the distribution of k-length block maxima under the assumption of temporal independence}
+\title{Return levels for independent block maxima}
 \usage{
 qmaxiid(Rp, QFX, k, ...)
 }
 \arguments{
-\item{Rp}{a scalar denoting the return period (in years)}
+\item{Rp}{Vector of return periods in blocks, at least 1.}
 
 \item{QFX}{the quantile function of distribution of the parent process}
 
@@ -19,5 +19,8 @@ qmaxiid(Rp, QFX, k, ...)
 vector of return levels
 }
 \description{
-Quantile function (Inverse cumulative distribution funtcion) of the distribution of k-length block maxima under the assumption of temporal independence
+Return levels for independent block maxima
+}
+\examples{
+qmaxiid(c(10, 100), qnorm, k = 10)
 }

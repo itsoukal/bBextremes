@@ -4,18 +4,30 @@
 \alias{pbbextremes}
 \title{Distribution of extremes (maxima) of a stochastic process with any autocorrelation structure (ACS)}
 \usage{
-pbbextremes(q, dist, params, ACSn = ARTApar$ACSn, fast = 0)
+pbbextremes(q, dist, params, ACSn, fast = 0)
 }
 \arguments{
-\item{ACSn}{A vector, with the equivelant (i.e., Gaussian) autocorrelation structure.}
+\item{q}{Vector of block-maximum thresholds.}
 
-\item{fast}{Boolean, TRUE or FALSE, indicating whether to use or not an approximation of the bivariate Gaussian copula (default valueis FALSE)}
+\item{dist}{Marginal CDF function or distribution function name, as in \code{pFX}.}
 
-\item{u}{vector of probabilities}
+\item{params}{List of arguments for the marginal CDF.}
+
+\item{ACSn}{Gaussian autocorrelation vector including lag zero. Its length
+is the block size.}
+
+\item{fast}{Method for the threshold-indicator correlations. See \code{acfOT}.}
 }
 \value{
-vector of probabilities
+A list with the block-maximum CDF probabilities (\code{Pnew}) and
+mean threshold-indicator correlations (\code{rbbk}). Correlation is
+undefined for size-one blocks and probabilities at 0 or 1. Negative mean
+correlations give \code{NA} probabilities and a warning. Use \code{pcopmax}
+for Gaussian copula probabilities in that case.
 }
 \description{
 Approximation based on the beta-Binomial distribution. For more details see, Serinaldi F, Lombardo F, Kilsby CG (2020) All in order: Distribution of serially correlated order statistics with applications to hydrological extremes. Adv Water Resour 144:103686. doi: 10.1016/j.advwatres.2020.103686.
+}
+\examples{
+pbbextremes(c(-1, 0, 1), "pnorm", list(), ACSn = 0.6^(0:9))
 }

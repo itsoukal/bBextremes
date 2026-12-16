@@ -7,14 +7,17 @@
 acfOT(PD, ACSn, fast = 0)
 }
 \arguments{
-\item{PD}{A scalar (0<=PD<1), denoting probability level of the threshold at which dichotomization is applied.}
+\item{PD}{Marginal probability of the threshold in \code{[0, 1]}.}
 
-\item{ACSn}{A vector, with the equivelant (i.e., Gaussian) autocorrelation structure.}
+\item{ACSn}{Gaussian autocorrelation vector including lag zero.}
 
-\item{fast}{Boolean, TRUE or FALSE, indicating whether to use or not an approximation of the bivariate Gaussian copula (default valueis FALSE)}
+\item{fast}{Use numerical integration (0), the bivariate normal
+approximation (1), or the direct Bernoulli correlation approximation (2).}
 }
 \value{
-A vector (with length equal to ACSn) with the ACF of the dichotomized process.
+The correlations at positive lags, with one entry per element of
+\code{ACSn[-1]}. At \code{PD = 0} or \code{PD = 1}, these are undefined and
+returned as \code{NA}.
 }
 \description{
 ACF of a dichotomized process

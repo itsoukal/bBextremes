@@ -1,28 +1,30 @@
 #' Distribution of extremes (maxima) of a stochastic process with AR(1) autocorrelation structure and any marginal distribution
 #'
-#' @param u vector of probabilities
-#' @param dist quantile function (character, e.g., qgamma)
-#' @param params a list with distribution's CDF (as function) and parameters
+#' @param q Vector of block-maximum thresholds.
+#' @param dist Marginal CDF function or distribution function name, as in \code{pFX}.
+#' @param params List of arguments for the marginal CDF.
 #' @param rhoz A scalar, with the lag-1 equivelant (i.e., Gaussian) correlation coefficient
 #' @param k duration (e.g., 365) or block length
 #'
-#' @return vector of probabilities
+#' @return Vector of block-maximum CDF probabilities. The calculation uses a
+#' first-order Markov approximation for the threshold indicators.
 #' @export
 #'
 #' @examples
-pAR1=function(q, dist, params, rhoz, k){
-  #rhoz: lag-1 correlation
-  #k = duration (e.g., 365)
-  u=pFX(q = q, FX = dist, PFX = params)
-
-  norm.cop <- normalCopula(dim = 2, rhoz, dispstr = 'toep')
-  p=rep(NA, length(u))
-  for (i in 1:length(u)) {
-    H2=pCopula(rep(u[i], 2), norm.cop)
-    FX=u[i]
-    p[i]=FX*(H2/FX)^(k-1)
-    # p[i]=(FX^2/H2)*(H2/FX)^k # identical
+#' pAR1(c(-1, 0, 1), "pnorm", list(), rhoz = 0.6, k = 10)
+pAR1 <- function(q, dist, params, rhoz, k) {
+  if (!is_whole_number(k, 1)) stop("k must be a positive integer.")
+  if (!is.numeric(rhoz) || length(rhoz) != 1L || !is.finite(rhoz) ||
+      abs(rhoz) > 1) {
+    stop("rhoz must be a single correlation in [-1, 1].")
   }
-
-  return(p)
+  u <- marginal_probabilities(q, dist, params)
+  if (k == 1L || rhoz == 1) return(u)
+  if (rhoz == 0) return(u^k)
+  if (rhoz == -1) return(pmax(0, 2 * u - 1))
+  for (i in which(u > 0 & u < 1)) {
+    joint <- normal_pair_cdf(u[i], rhoz)
+    u[i] <- u[i] * (joint / u[i])^(k - 1)
+  }
+  u
 }

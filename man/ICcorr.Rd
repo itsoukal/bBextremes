@@ -4,27 +4,27 @@
 \alias{ICcorr}
 \title{Estimate the Intra-cluster (IC) correlation coefficient}
 \usage{
-ICcorr(ACFn = acsHurst(H = 0.6, lag = 99), kmax = 100, SV = 0)
+ICcorr(ACFn = NULL, kmax = length(ACFn), SV = 0)
 }
 \arguments{
-\item{ACFn}{A vector with the autocorrelation structure (length kmax<=m)}
+\item{ACFn}{An autocorrelation vector including lag zero. The default is
+the fractional Gaussian noise correlation with Hurst exponent 0.6.}
 
-\item{kmax}{Maximum scale (kmax<=m)}
+\item{kmax}{Maximum block size, up to the length of \code{ACFn}.}
 
-\item{SV}{Boolean (TRUE or default: FALSE) indicating if IC will be calculated in the intermidiate time scales}
+\item{SV}{If \code{TRUE}, return the result at \code{kmax} only.}
 }
 \value{
-The Intra-cluster (IC) correlation coefficient
+The mean off-diagonal correlation for block sizes from 1 to
+\code{kmax}, or a single value when \code{SV = TRUE}. The value at size 1
+is \code{NA}.
 }
 \description{
 Estimate the Intra-cluster (IC) correlation coefficient
 }
 \examples{
 
-k=365
-ACF=anySim::acsCAS(param = c(3, 0.1), lag = k-1)
-sum(SuperGauss::toep.mult(acf = ACF, rep(1,k)) -1)/(k*(k-1))
-(sum(toeplitz(ACF))-k)/(k*(k-1))
-pracma::tic();ICcorr(ACFn = ACF, kmax = k, SV = 1);pracma::toc()
+ICcorr(0.6^(0:5))
+ICcorr(0.6^(0:5), kmax = 3, SV = TRUE)
 
 }

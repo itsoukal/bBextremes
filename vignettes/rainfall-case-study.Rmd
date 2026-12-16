@@ -15,11 +15,12 @@ vignette: >
 
 ```{r setup, include=FALSE}
 library(bBextremes)
+source(system.file("plot-style", "vignette.R", package = "bBextremes"), local = TRUE)
 has_anysim <- requireNamespace("anySim", quietly = TRUE) &&
   utils::packageVersion("anySim") >= "0.13.0"
 knitr::opts_chunk$set(
-  eval = has_anysim, collapse = TRUE, comment = "#>", dpi = 120,
-  out.width = "100%", fig.align = "center"
+  eval = has_anysim, collapse = TRUE, comment = "#>", dpi = 150,
+  out.width = "100%", fig.align = "center", dev.args = plot_device_args
 )
 ```
 
@@ -152,15 +153,16 @@ holdout_intensity <- vapply(seq_along(duration), function(j) {
   as.numeric(quantile(holdout_depths[, j, 1L], 1 - 1 / periods, type = 1)) /
     duration[j]
 }, numeric(length(periods)))
-colors <- c("#202E52", "#057C78", "#AC5C17")
-par(mar = c(4.2, 4.5, 1, 1), mgp = c(2.6, 0.65, 0), bty = "l")
-matplot(duration, intensity, type = "l", lwd = 2, lty = 1, col = colors,
-        ylim = range(intensity, holdout_intensity), xaxt = "n", las = 1,
-        xlab = "Duration (days)", ylab = "Mean intensity (mm/day)")
-axis(1, at = duration)
-matpoints(duration, t(holdout_intensity), pch = 19, col = colors)
-legend("topright", bty = "n", lty = 1, lwd = 2, col = colors,
-       legend = paste(periods, "seasons"))
+colors <- plot_colors[c("copula", "simulation", "beta_binomial")]
+plot_setup()
+plot_panel(duration, intensity[, 1L], x_ticks = duration,
+           ylim = range(intensity, holdout_intensity),
+           xlab = "Duration (days)", ylab = "Mean intensity (mm/day)")
+matlines(duration, intensity, lwd = 2.4, lty = c(1, 2, 3), col = colors)
+matpoints(duration, t(holdout_intensity), pch = c(21, 22, 24), bg = "white",
+          col = colors, cex = 1.23, lwd = 1.5)
+plot_legend("topright", legend = paste(periods, "seasons"),
+            lty = c(1, 2, 3), pch = c(21, 22, 24), pt.bg = "white", lwd = 2.4, col = colors)
 ```
 
 The lines show the fitted IDF estimates and the points show empirical quantiles from the held-out seasons. At one day, compare the IDF values with the daily copula return levels above. Differences can come from the fitted Gumbel tail and finite simulation sizes. When applying the workflow to observations, split by complete seasons and check the fitted curves against held-out maxima at the durations and return periods relevant to the application.

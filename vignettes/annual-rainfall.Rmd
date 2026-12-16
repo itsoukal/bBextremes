@@ -1,0 +1,143 @@
+---
+title: "Annual maxima and rainfall return periods"
+author: "Ioannis Tsoukalas — Assistant Professor, Dept. of Civil Engineering, Democritus University of Thrace ([Google Scholar](https://scholar.google.gr/citations?user=zgHzxpwAAAAJ), [webpage](https://itsoukal.github.io/))"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    toc_depth: 2
+    fig_width: 7
+    fig_height: 4.3
+vignette: >
+  %\VignetteIndexEntry{Annual maxima and rainfall return periods}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+library(bBextremes)
+source(system.file("plot-style", "vignette.R", package = "bBextremes"), local = TRUE)
+knitr::opts_chunk$set(
+  collapse = TRUE, comment = "#>", dpi = 150, out.width = "100%", fig.align = "center",
+  dev.args = plot_device_args
+)
+```
+
+In an annual-maximum analysis of daily rainfall, each year contributes its wettest day. A 100-year daily rainfall level has a 1% chance of being exceeded at least once in a given year under the fitted model. The year defines the block and the day defines the rainfall duration. [NOAA precipitation frequency glossary](https://www.weather.gov/owp/hdsc_glossary)
+
+This example uses synthetic daily rainfall and 365-day years. It estimates the annual chance of passing a chosen rainfall depth, then finds rainfall depths for return periods of 2 to 100 years.
+
+## Specify a model for one year of daily rainfall
+
+Use a 55% chance of a dry day, a Gamma distribution on wet days, and an AR(1) Gaussian copula. `ACSn` starts at lag zero and ends at lag 364, giving 365 observations per block. The value 0.85 is the Gaussian lag-1 correlation. On the rainfall scale, the dry-day mass and the wet-day transformation change the correlation.
+
+```{r annual-model}
+days <- 365L
+rho <- 0.85
+gaussian_acf <- rho^(0:(days - 1L))
+rain <- list(p0 = 0.55, shape = 1.2, scale = 12)
+cdf_params <- c(list(Distr = pgamma), rain)
+quantile_params <- c(list(Distr = qgamma), rain)
+```
+
+## Estimate the annual exceedance probability of a threshold
+
+For a threshold `q` in mm, `pcopmax()` returns the chance that the largest daily rainfall stays at or below `q`. Subtract from one for the annual exceedance probability (AEP). `pbbextremes()` gives a fast approximation for screening thresholds. The independent calculation uses the same marginal and number of days.
+
+```{r annual-thresholds}
+threshold <- c(60, 80, 100, 120, 140)
+annual_copula <- pcopmax(threshold, pzi, cdf_params, gaussian_acf, diagnostics = TRUE)
+annual_beta <- 1 - pbbextremes(threshold, pzi, cdf_params, gaussian_acf)$Pnew
+annual_iid <- -expm1(days * log(pFX(threshold, pzi, cdf_params)))
+
+knitr::kable(data.frame(
+  "Threshold (mm)" = threshold,
+  "Gaussian copula AEP (%)" = 100 * annual_copula$exceedance,
+  "Beta-binomial AEP (%)" = 100 * annual_beta,
+  "Independent AEP (%)" = 100 * annual_iid,
+  "Gaussian copula return period (years)" = 1 / annual_copula$exceedance,
+  check.names = FALSE
+), digits = c(0, 2, 2, 2, 1))
+```
+
+```{r annual-chance-plot, echo=FALSE, fig.alt="Annual exceedance probability falls as the daily rainfall threshold rises. The independent model gives a higher annual chance than the Gaussian copula in this example."}
+grid_mm <- seq(min(threshold), max(threshold), length.out = 81)
+copula_curve <- 1 - pcopmax(grid_mm, pzi, cdf_params, gaussian_acf)
+iid_curve <- -expm1(days * log(pFX(grid_mm, pzi, cdf_params)))
+ticks <- c(0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5)
+
+plot_setup()
+plot_panel(grid_mm, copula_curve, log = "y", ylim = range(copula_curve, iid_curve),
+           y_ticks = ticks, y_labels = paste0(100 * ticks, "%"), x_ticks = seq(60, 140, 10),
+           xlab = "Daily rainfall threshold (mm)", ylab = "Annual exceedance probability")
+abline(h = 0.01, col = "#A6B2C1", lty = 3)
+lines(grid_mm, iid_curve, col = plot_colors["independent"], lwd = 2.4, lty = 2)
+lines(grid_mm, copula_curve, col = plot_colors["copula"], lwd = 2.6)
+points(threshold, annual_copula$exceedance, pch = 21, bg = plot_colors["copula"],
+       col = "white", cex = 1.15)
+plot_legend("topright", legend = c("Gaussian copula", "Independent days", "1% annual chance"),
+            col = c(plot_colors[c("copula", "independent")], "#A6B2C1"),
+            lty = c(1, 2, 3), lwd = c(2.6, 2.4, 1))
+```
+
+At 120 mm the Gaussian-copula calculation gives about a 0.95% annual chance and a return period near 105 years. The independent model gives about a 1.30% annual chance at the same depth. Positive dependence clusters exceedances, which can leave more whole years without an exceedance.
+
+## Estimate the rainfall depth for a target return period
+
+Give `qcopmax()` the marginal quantile instead of the marginal CDF. Compare the integrated Gaussian copula with `qbbextremes()`, the independent model, and a Monte Carlo estimate under the same Gaussian copula.
+
+```{r annual-return-levels}
+years <- c(2, 5, 10, 25, 50, 100)
+copula_level <- qcopmax(years, qzi, quantile_params, gaussian_acf)
+beta_level <- qbbextremes(years, qzi, quantile_params, gaussian_acf)
+iid_level <- do.call(qmaxiid, c(list(Rp = years, QFX = qzi, k = days), quantile_params))
+
+set.seed(811)
+sim_level <- qcopmax(years, qzi, quantile_params, gaussian_acf,
+                     method = "simulation", nsim = 50000L, diagnostics = TRUE)
+
+knitr::kable(data.frame(
+  "Return period (years)" = years,
+  "Annual chance (%)" = 100 / years,
+  "Gaussian copula (mm)" = copula_level,
+  "Beta-binomial (mm)" = beta_level,
+  "Independent (mm)" = iid_level,
+  "Simulated (mm)" = sim_level$estimate,
+  check.names = FALSE
+), digits = 1)
+```
+
+```{r annual-level-plot, echo=FALSE, fig.alt="Annual return levels for daily rainfall. Independent days give higher depths than the dependent model. Simulation intervals sit close to the integrated dependent curve."}
+plot_setup()
+plot_panel(years, copula_level, log = "x", x_ticks = years,
+           ylim = range(copula_level, iid_level, sim_level$lower, sim_level$upper),
+           xlab = "Return period (years)", ylab = "Daily rainfall return level (mm)")
+arrows(years, sim_level$lower, years, sim_level$upper, angle = 90, code = 3,
+       length = 0.045, lwd = 1.4, col = plot_colors["simulation"])
+lines(years, iid_level, col = plot_colors["independent"], lwd = 2.4, lty = 2)
+lines(years, copula_level, col = plot_colors["copula"], lwd = 2.6)
+points(years, sim_level$estimate, pch = 21, bg = plot_colors["simulation"],
+       col = "white", cex = 1.25)
+plot_legend("topleft", legend = c("Gaussian copula", "Independent days", "Simulation with 95% interval"),
+            col = plot_colors[c("copula", "independent", "simulation")],
+            lty = c(1, 2, NA), pch = c(NA, NA, 19), lwd = 2.4)
+```
+
+Check the annual chance at the estimated 100-year depth with the CDF.
+
+```{r check-annual-level}
+depth_100 <- copula_level[years == 100]
+c(depth_mm = depth_100,
+  annual_chance = 1 - pcopmax(depth_100, pzi, cdf_params, gaussian_acf))
+```
+
+Integration is practical for this Gaussian AR(1) ACF even with 365 days. The beta-binomial estimates are close here, so they are useful for screening more scenarios after this check. For a general ACF that is slow to integrate, simulation can share one set of annual maxima across the full return-period grid. At a 100-year return period, 50,000 simulated years give about 500 expected exceedances. The plotted intervals reflect Monte Carlo uncertainty with the marginal and ACF held fixed.
+
+## Interpret a return period across years
+
+For independent years with the same annual chance `p`, the chance of at least one exceedance in `n` years is `1 - (1 - p)^n`. The 100-year level therefore has about a 26% chance of being exceeded over 30 independent years. [NOAA precipitation frequency FAQ](https://www.weather.gov/owp/hdsc_FAQ)
+
+```{r multiyear-chance}
+-expm1(30 * log1p(-1 / 100))
+```
+
+For observed data, choose a calendar or water year and check completeness before taking one maximum per year. Use the actual number of days or document a consistent leap-day convention. If you have 366 daily values, supply the Gaussian ACF through lag 365 to evaluate that block. Check whether a stationary daily marginal and ACF represent the annual rain regime before using the fitted model for other locations or years.

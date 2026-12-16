@@ -18,9 +18,11 @@
 #'  acfOTfast=acfOT(PD = 0.7, ACSn = ACS, fast = 1)
 #'  acfOT=acfOT(PD = 0.7, ACSn = ACS, fast = 0)
 #'
-#'  # Compare the fast", and the "slow" method.
-#'  plot(acfOTfast, acfOT)
-#'  abline(0,1,col='red')
+#'  plot(acfOTfast, acfOT, type = "n", asp = 1,
+#'       xlab = "Approximate indicator correlation", ylab = "Integrated indicator correlation")
+#'  grid(col = "#E6EAF0", lty = 1)
+#'  abline(0, 1, col = "#A1ADBB", lty = 2)
+#'  points(acfOTfast, acfOT, pch = 19, col = "#244D7B")
 #'
 acfOT <- function(PD, ACSn, fast = 0) {
   ACSn <- validate_acf(ACSn, "ACSn")

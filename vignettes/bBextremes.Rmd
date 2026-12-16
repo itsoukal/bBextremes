@@ -15,9 +15,10 @@ vignette: >
 
 ```{r setup, include=FALSE}
 library(bBextremes)
+source(system.file("plot-style", "vignette.R", package = "bBextremes"), local = TRUE)
 knitr::opts_chunk$set(
-  collapse = TRUE, comment = "#>", dpi = 120, out.width = "100%",
-  fig.align = "center"
+  collapse = TRUE, comment = "#>", dpi = 150, out.width = "100%",
+  fig.align = "center", dev.args = plot_device_args
 )
 ```
 
@@ -84,17 +85,17 @@ iid <- pmaxiid(thresholds, pgamma, k = block_days, shape = 2, scale = 3)
 
 ```{r dependent-curve, echo=FALSE, fig.alt="Four CDFs for 14-day Gamma rainfall maxima. The independent curve lies below the three dependent curves around 10 to 20 mm."}
 curves <- cbind(copula, beta_binomial$Pnew, ar1, iid)
-colors <- c("#202E52", "#057C78", "#AC5C17", "#64748B")
+colors <- plot_colors[c("copula", "beta_binomial", "autoregressive", "independent")]
 line_types <- c(1, 2, 3, 4)
+cdf_ticks <- seq(0, 1, by = 0.2)
 
-par(mar = c(4.2, 4.5, 1, 1), mgp = c(2.6, 0.65, 0), bty = "l")
-plot(thresholds, copula, type = "n", ylim = c(0, 1), las = 1,
-     xlab = "Daily rainfall threshold (mm)", ylab = "Block-maximum CDF")
-abline(h = seq(0, 1, by = 0.2), col = "#E2E8F0")
-matlines(thresholds, curves, col = colors, lty = line_types, lwd = 2.4)
-legend("bottomright", inset = 0.025, bty = "n", cex = 0.9,
-       legend = c("Gaussian copula", "Beta-binomial", "AR(1)", "Independent"),
-       col = colors, lty = line_types, lwd = 2.4)
+plot_setup()
+plot_panel(thresholds, copula, ylim = c(0, 1), y_ticks = cdf_ticks,
+           y_labels = paste0(100 * cdf_ticks, "%"),
+           xlab = "Daily rainfall threshold (mm)", ylab = "Block-maximum CDF")
+matlines(thresholds, curves, col = colors, lty = line_types, lwd = 2.5)
+plot_legend("bottomright", legend = c("Gaussian copula", "Beta-binomial", "AR(1)", "Independent"),
+            col = colors, lty = line_types, lwd = 2.5)
 ```
 
 In this example, the independent model gives lower CDF values around the middle of the distribution. Positive dependence clusters exceedances, which leaves more blocks with no exceedance at those thresholds. The size of the difference depends on the marginal distribution, block length, and dependence structure.
@@ -271,16 +272,16 @@ knitr::kable(data.frame(
 rainfall_grid <- seq(0, 65, length.out = 90)
 fitted <- pbbextremes(rainfall_grid, pzi, marginal_cdf_params, sim$acfz)$Pnew
 
-par(mar = c(4.2, 4.5, 1, 1), mgp = c(2.6, 0.65, 0), bty = "l")
-plot(rainfall_grid, fitted, type = "n", ylim = c(0, 1), las = 1,
-     xlab = "Daily rainfall threshold (mm)", ylab = "Block-maximum CDF")
-abline(h = seq(0, 1, by = 0.2), col = "#E2E8F0")
+plot_setup()
+plot_panel(rainfall_grid, fitted, ylim = c(0, 1), y_ticks = cdf_ticks,
+           y_labels = paste0(100 * cdf_ticks, "%"),
+           xlab = "Daily rainfall threshold (mm)", ylab = "Block-maximum CDF")
 plot(empirical, add = TRUE, verticals = TRUE, do.points = FALSE,
-     col = "#202E52", lwd = 2)
-lines(rainfall_grid, fitted, col = "#057C78", lwd = 2.4, lty = 2)
-legend("bottomright", inset = 0.025, bty = "n", cex = 0.9,
-       legend = c("Simulated block maxima", "Beta-binomial"),
-       col = c("#202E52", "#057C78"), lty = c(1, 2), lwd = c(2, 2.4))
+     col = plot_colors["simulation"], lwd = 2.2)
+lines(rainfall_grid, fitted, col = plot_colors["beta_binomial"], lwd = 2.5, lty = 2)
+plot_legend("bottomright", legend = c("Simulated block maxima", "Beta-binomial"),
+            col = plot_colors[c("simulation", "beta_binomial")],
+            lty = c(1, 2), lwd = c(2.2, 2.5))
 ```
 
 The empirical curve has Monte Carlo error, especially where few simulated blocks exceed the threshold. For a common threshold such as 30 mm, the table gives a convenient check. For a rare return level, use more simulated blocks or compare with Gaussian-copula integration when the block size permits it.

@@ -27,11 +27,17 @@
 #' ## Plot the CDF of a Gamma distribution.
 #' p=seq(0,1,0.01)
 #' x=qzi(p, Distr = qgamma, p0=0.7, shape=0.5, scale=1)
-#' plot(x, p)
+#' plot(x, p, type = "n", xlab = "Threshold", ylab = "Cumulative probability", las = 1)
+#' grid(col = "#E6EAF0", lty = 1)
+#' lines(x, p, col = "#244D7B", lwd = 2.4)
 #'
 #' ## Generate 1000 random variables with a Gamma continuous component.
 #' X=rzi(1000, qgamma, p0=0.7, shape=0.5, scale=1)
-#' hist(X)
+#' bins <- hist(X, plot = FALSE)
+#' plot(range(bins$breaks), c(0, max(bins$counts)), type = "n",
+#'      xlab = "Simulated value", ylab = "Count", las = 1)
+#' grid(col = "#E6EAF0", lty = 1)
+#' plot(bins, add = TRUE, col = "#B8D7E9", border = "white")
 #'
 dzi <- function(x, Distr, p0, ...) {
   validate_p0(p0)

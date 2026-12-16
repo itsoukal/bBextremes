@@ -14,11 +14,12 @@ vignette: >
 
 ```{r setup, include=FALSE}
 library(bBextremes)
+source(system.file("plot-style", "vignette.R", package = "bBextremes"), local = TRUE)
 has_anysim <- requireNamespace("anySim", quietly = TRUE) &&
   utils::packageVersion("anySim") >= "0.13.0"
 knitr::opts_chunk$set(
-  eval = has_anysim, collapse = TRUE, comment = "#>", dpi = 120,
-  out.width = "100%", fig.align = "center"
+  eval = has_anysim, collapse = TRUE, comment = "#>", dpi = 150,
+  out.width = "100%", fig.align = "center", dev.args = plot_device_args
 )
 ```
 
@@ -73,17 +74,18 @@ models <- list("AR(1)" = rho1^lags, "Two-component ACF" = mixed_acf(fit$minimum,
 ```
 
 ```{r observed-acf-plot, echo=FALSE, fig.alt="Observed and modeled rainfall correlations through lag 14. Both fits share the lag-1 correlation, with the two-component model allowing more persistence."}
-colors <- c(observed = "#454D5B", ar1 = "#202E52", mixed = "#057C78")
+colors <- plot_colors[c("observed", "copula", "simulation")]
 shown <- 1:14
 fitted <- vapply(models, function(acf) rainfall_cor(acf[shown + 1L]), numeric(length(shown)))
-plot(shown, training_acf[shown + 1L], pch = 19, col = colors["observed"], las = 1,
-     ylim = range(training_acf[shown + 1L], fitted), xlab = "Lag (days)",
-     ylab = "Rainfall correlation", xaxt = "n")
-axis(1, at = c(1, seq(2, 14, by = 2)))
-abline(h = 0, col = "#CBD5E1")
+plot_setup()
+plot_panel(shown, training_acf[shown + 1L], ylim = range(training_acf[shown + 1L], fitted),
+           x_ticks = c(1, seq(2, 14, by = 2)), xlab = "Lag (days)", ylab = "Rainfall correlation")
+abline(h = 0, col = "#B8C2CE")
 matlines(shown, fitted, col = colors[2:3], lty = c(1, 2), lwd = 2.4)
-legend("topright", bty = "n", legend = c("Training observations", names(models)),
-       col = colors, pch = c(19, NA, NA), lty = c(NA, 1, 2), lwd = 2)
+points(shown, training_acf[shown + 1L], pch = 21, col = "white",
+       bg = colors["observed"], cex = 1.25)
+plot_legend("topright", legend = c("Training observations", names(models)),
+            col = colors, pch = c(19, NA, NA), lty = c(NA, 1, 2), lwd = 2.4)
 ```
 
 ## Compare 1-, 3-, and 7-day winter maxima
@@ -107,27 +109,27 @@ simulated <- lapply(models, simulate_depths)
 observed <- max_depths(holdout)
 ```
 
-```{r duration-curves, echo=FALSE, fig.height=3.5, fig.alt="Three panels show empirical exceedance curves for 1-, 3-, and 7-day maximum depths, with held-out winters and both fitted models."}
-old <- par(mfrow = c(1, 3), mar = c(4, 3.6, 2, 0.6), oma = c(1.6, 1.3, 0, 0),
-           mgp = c(2.1, 0.7, 0))
+```{r duration-curves, echo=FALSE, fig.height=4, fig.alt="Three panels show empirical exceedance curves for 1-, 3-, and 7-day maximum depths, with held-out winters and both fitted models."}
+layout(rbind(1:3, rep(4, 3)), heights = c(1, 0.17))
+ticks <- seq(0, 1, by = 0.25)
 for (j in seq_along(duration)) {
   depth <- c(observed[, j], unlist(lapply(simulated, function(x) quantile(x[, j], c(0.01, 0.99)))))
   grid <- seq(min(depth), max(depth), length.out = 180)
-  plot(range(grid), c(0, 1), type = "n", xlab = "", ylab = "", las = 1,
-       main = paste(duration[j], if (j == 1L) "day" else "days"))
-  abline(h = c(0.25, 0.5, 0.75), col = "#E2E8F0")
+  plot_setup(mar = c(3.6, if (j == 1L) 4.3 else 0.8, 2.2, 0.7), mgp = c(2.15, 0.6, 0))
+  plot_panel(range(grid), c(0, 1), y_ticks = ticks,
+             y_labels = if (j == 1L) paste0(100 * ticks, "%") else FALSE,
+             xlab = "Maximum depth (mm)", ylab = if (j == 1L) "Winter exceedance" else "",
+             main = paste(duration[j], if (j == 1L) "day" else "days"))
   for (m in seq_along(simulated)) {
-    lines(grid, 1 - ecdf(simulated[[m]][, j])(grid), col = colors[m + 1], lty = m, lwd = 2)
+    lines(grid, 1 - ecdf(simulated[[m]][, j])(grid), col = colors[m + 1], lty = m, lwd = 2.3)
   }
-  lines(grid, 1 - ecdf(observed[, j])(grid), type = "s", col = colors[1], lty = 3, lwd = 2)
-  if (j == 1L) {
-    legend("topright", bty = "n", cex = 0.66, legend = c("Held out", names(models)),
-           col = colors, lty = c(3, 1, 2), lwd = 2)
-  }
+  lines(grid, 1 - ecdf(observed[, j])(grid), type = "s", col = colors[1], lty = 3, lwd = 2.3)
 }
-mtext("Maximum depth (mm)", side = 1, outer = TRUE, line = 0.2)
-mtext("Winter exceedance probability", side = 2, outer = TRUE, line = 0)
-par(old)
+plot_setup(mar = rep(0, 4))
+plot.new()
+plot_legend("center", legend = c("Held-out winters", names(models)), horiz = TRUE,
+            col = colors, lty = c(3, 1, 2), lwd = 2.3)
+layout(1)
 ```
 
 The 80th percentile provides one comparison in rainfall units. With 23 complete held-out winters, a 20% exceedance probability corresponds to only about five winters. Read the observed steps and the modeled differences together.

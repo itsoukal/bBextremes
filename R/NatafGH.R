@@ -25,7 +25,11 @@
 #' rhoz=seq(from=0, to=1 , by=0.05)
 #' rhox=NatafGH(rho = rhoz, fx = fx, fy = fy, paramlistfx = pfx,
 #' paramlistfy = pfy, nodes = 10, prune = 0)
-#' plot(rhoz,rhox); abline(0,1)
+#' plot(rhoz, rhox, type = "n", asp = 1,
+#'      xlab = "Gaussian correlation", ylab = "Marginal-scale correlation")
+#' grid(col = "#E6EAF0", lty = 1)
+#' abline(0, 1, col = "#A1ADBB", lty = 2)
+#' lines(rhoz, rhox, col = "#244D7B", lwd = 2.4)
 #'
 #' ## The case of two identrical zero-inflated (i.e., mixed) distributions,
 #' with p0=0.7 a Gamma distribution
@@ -36,7 +40,11 @@
 #' rhoz=seq(from=0, to=1 , by=0.05)
 #' rhox=NatafGH(rho = rhoz, fx = fx, fy = fy, paramlistfx = pfx,
 #' paramlistfy = pfy, nodes = 21, prune = 0)
-#' plot(rhoz,rhox); abline(0,1)
+#' plot(rhoz, rhox, type = "n", asp = 1,
+#'      xlab = "Gaussian correlation", ylab = "Marginal-scale correlation")
+#' grid(col = "#E6EAF0", lty = 1)
+#' abline(0, 1, col = "#A1ADBB", lty = 2)
+#' lines(rhoz, rhox, col = "#244D7B", lwd = 2.4)
 #' }
 NatafGH <- function(rho, fx, fy, paramlistfx, paramlistfy, nodes = 21, prune = 0) {
   if (!is.numeric(rho) || any(abs(rho) > 1, na.rm = TRUE)) {

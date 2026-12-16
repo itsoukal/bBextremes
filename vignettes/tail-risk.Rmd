@@ -14,8 +14,10 @@ vignette: >
 
 ```{r setup, include=FALSE}
 library(bBextremes)
+source(system.file("plot-style", "vignette.R", package = "bBextremes"), local = TRUE)
 knitr::opts_chunk$set(
-  collapse = TRUE, comment = "#>", dpi = 120, out.width = "100%", fig.align = "center"
+  collapse = TRUE, comment = "#>", dpi = 150, out.width = "100%", fig.align = "center",
+  dev.args = plot_device_args
 )
 ```
 
@@ -25,7 +27,6 @@ Three questions use the same fitted marginal and dependence model. How often doe
 params <- list(shape = 2, scale = 3)
 acf <- 0.65^(0:13)
 thresholds <- seq(20, 45, by = 2.5)
-colors <- c(integration = "#202E52", simulation = "#057C78", beta_binomial = "#AC5C17")
 ```
 
 ## Estimate a threshold exceedance
@@ -48,17 +49,21 @@ knitr::kable(data.frame(
 p <- 1 - reference$estimate
 positive <- sim$exceedances > 0
 plot_floor <- min(p, sim$exceedance_lower[positive])
-plot(thresholds, p, log = "y", type = "l", lwd = 2.4, las = 1,
-     ylim = c(plot_floor, max(sim$exceedance_upper, p)), col = colors["integration"],
-     xlab = "Daily rainfall threshold (mm)", ylab = "Block exceedance probability")
+ticks <- 10^(-4:-1)
+plot_setup()
+plot_panel(thresholds, p, log = "y", ylim = c(plot_floor, max(sim$exceedance_upper, p)),
+           y_ticks = ticks, y_labels = paste0(100 * ticks, "%"),
+           xlab = "Daily rainfall threshold (mm)", ylab = "Block exceedance probability")
 segments(thresholds, pmax(plot_floor, sim$exceedance_lower), thresholds, sim$exceedance_upper,
-         col = colors["simulation"], lwd = 1.5)
-points(thresholds[positive], sim$exceedance[positive], pch = 19,
-       col = colors["simulation"])
+         col = plot_colors["simulation"], lwd = 1.5)
+lines(thresholds, p, lwd = 2.5, col = plot_colors["copula"])
+points(thresholds[positive], sim$exceedance[positive], pch = 21,
+       col = "white", bg = plot_colors["simulation"], cex = 1.12)
 points(thresholds[!positive], sim$exceedance_upper[!positive], pch = 6,
-       col = colors["simulation"])
-legend("topright", bty = "n", legend = c("Integration", "Simulation with 95% interval"),
-       col = colors[1:2], lty = c(1, NA), pch = c(NA, 19), lwd = 2)
+       col = plot_colors["simulation"])
+plot_legend("topright", legend = c("Integration", "Simulation with 95% interval"),
+            col = plot_colors[c("copula", "simulation")], lty = c(1, NA),
+            pch = c(NA, 19), lwd = 2)
 ```
 
 Prefer integration for this ACF if the application needs a precise estimate at the largest thresholds. For a general ACF that is slow to integrate, use the expected number of exceedances to plan a larger simulation. Increase `nsim` when the interval is too wide for the decision.
@@ -76,14 +81,18 @@ slevel <- qcopmax(period, qgamma, params, acf, method = "simulation",
 ```
 
 ```{r return-level-plot, echo=FALSE, fig.alt="Return levels rise with return period. Simulation intervals in millimetres are wider at longer periods."}
-plot(period, level, log = "x", type = "l", lwd = 2.4, las = 1,
-     ylim = range(level, slevel$lower, slevel$upper), col = colors["integration"],
-     xlab = "Return period (14-day blocks)", ylab = "Daily rainfall return level (mm)")
+plot_setup()
+plot_panel(period, level, log = "x", x_ticks = period,
+           ylim = range(level, slevel$lower, slevel$upper),
+           xlab = "Return period (14-day blocks)", ylab = "Daily rainfall return level (mm)")
 arrows(period, slevel$lower, period, slevel$upper, angle = 90, code = 3, length = 0.04,
-       col = colors["simulation"])
-points(period, slevel$estimate, pch = 19, col = colors["simulation"])
-legend("topleft", bty = "n", legend = c("Integration", "Simulation with 95% interval"),
-       col = colors[1:2], lty = c(1, NA), pch = c(NA, 19), lwd = 2)
+       col = plot_colors["simulation"], lwd = 1.25)
+lines(period, level, lwd = 2.5, col = plot_colors["copula"])
+points(period, slevel$estimate, pch = 21, col = "white",
+       bg = plot_colors["simulation"], cex = 1.2)
+plot_legend("topleft", legend = c("Integration", "Simulation with 95% interval"),
+            col = plot_colors[c("copula", "simulation")], lty = c(1, NA),
+            pch = c(NA, 19), lwd = 2)
 ```
 
 ## Count exceedances within a block
@@ -102,13 +111,16 @@ iid_counts <- pexceedcount(threshold, pgamma, params, c(1, rep(0, 13)), min_coun
 
 ```{r count-plot, echo=FALSE, fig.alt="Probability of at least one through six exceedances. Dependence raises the probability of several exceedances and lowers the probability of at least one in this example."}
 curves <- cbind(as.vector(sim_counts), as.vector(beta_counts), as.vector(iid_counts))
-count_colors <- c(colors[c("simulation", "beta_binomial")], "#64748B")
-matplot(required, curves, log = "y", type = "b", lty = c(1, 2, 3), pch = c(19, 17, 15),
-        col = count_colors, lwd = 2, las = 1, xaxt = "n",
-        xlab = "Minimum days exceeding 12 mm", ylab = "Probability per 14-day block")
-axis(1, required)
-legend("topright", bty = "n", legend = c("Gaussian simulation", "Beta-binomial", "Independent"),
-       col = count_colors, lty = c(1, 2, 3), pch = c(19, 17, 15), lwd = 2)
+count_colors <- plot_colors[c("simulation", "beta_binomial", "independent")]
+ticks <- 10^(-3:0)
+plot_setup()
+plot_panel(required, curves[, 1L], log = "y", ylim = range(curves), x_ticks = required,
+           y_ticks = ticks, y_labels = paste0(100 * ticks, "%"),
+           xlab = "Minimum days exceeding 12 mm", ylab = "Probability per 14-day block")
+matlines(required, curves, type = "b", lty = c(1, 2, 3), pch = c(19, 17, 15),
+         col = count_colors, lwd = 2.3)
+plot_legend("topright", legend = c("Gaussian simulation", "Beta-binomial", "Independent"),
+            col = count_colors, lty = c(1, 2, 3), pch = c(19, 17, 15), lwd = 2.3)
 ```
 
 Choose the count that matches the decision. In this example positive dependence leaves more blocks with zero exceedances and makes a block with many exceedances more likely. Check the beta-binomial approximation at the relevant count, since agreement for at least one exceedance gives limited information about larger counts.

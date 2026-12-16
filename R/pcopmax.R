@@ -19,7 +19,7 @@ pcopmax <- function(q, dist, params, ACSn) {
   if (!length(interior) || all(ACSn == 1)) return(u)
   if (all(ACSn[-1L] == 0)) return(u^k)
   if (k == 2L) {
-    u[interior] <- vapply(u[interior], normal_pair_cdf, numeric(1), rho = ACSn[2L])
+    u[interior] <- normal_pair_cdf(u[interior], ACSn[2L])
     return(u)
   }
   correlation <- toeplitz(ACSn)
@@ -34,13 +34,21 @@ pcopmax <- function(q, dist, params, ACSn) {
 }
 
 normal_pair_cdf <- function(p, rho) {
-  if (rho == 0) return(p^2)
-  if (rho == 1) return(p)
-  if (rho == -1) return(max(0, 2 * p - 1))
-  correlation <- matrix(c(1, rho, rho, 1), 2L)
-  joint <- mvtnorm::pmvnorm(upper = rep(qnorm(p), 2L), corr = correlation,
-                           algorithm = mvtnorm::TVPACK())
-  min(p, max(0, 2 * p - 1, as.numeric(joint)))
+  if (!length(p) || !length(rho)) return(numeric())
+  n <- max(length(p), length(rho))
+  p <- rep_len(p, n)
+  rho <- rep_len(rho, n)
+  lower <- pmax(0, 2 * p - 1)
+  result <- p^2
+  result[rho == -1] <- lower[rho == -1]
+  result[rho == 1] <- p[rho == 1]
+  regular <- which(rho != 0 & abs(rho) < 1 & p > 0 & p < 1)
+  if (length(regular)) {
+    z <- qnorm(p[regular])
+    joint <- pbivnorm::pbivnorm(z, z, rho[regular])
+    result[regular] <- pmin(p[regular], pmax(lower[regular], joint))
+  }
+  result
 }
 
 marginal_probabilities <- function(q, dist, params) {

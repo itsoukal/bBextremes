@@ -23,6 +23,8 @@ Supply `ACSn` on the **latent Gaussian scale**, with lag zero equal to 1. In `pb
 
 ## Installation
 
+GitHub installs build the C++ block-maxima code from source. On Windows, install the [Rtools version for your R installation](https://cran.r-project.org/bin/windows/Rtools/).
+
 ```r
 # install.packages("remotes")
 remotes::install_github("itsoukal/bBextremes")
@@ -61,7 +63,12 @@ remotes::install_github("itsoukal/bBextremes", build_vignettes = TRUE)
 vignette("bBextremes", package = "bBextremes")
 ```
 
-The default Gauss–Hermite method works with the core package. The optional `"Int"` and `"MC"` Nataf methods use [anySim](https://github.com/itsoukal/anySim).
+## Performance
+
+- `pbbextremes(fast = 0)` batches the numerical bivariate normal calculations. Use `fast = 1` or `fast = 2` to try the documented approximations.
+- `blockmaxxer()` uses compiled C++ for the default maximum on ordinary numeric vectors. It also accepts custom summaries through `fun`.
+- `simsuperG()` automatically tries FFT simulation for series of at least 2,048 observations and falls back to Durbin–Levinson when the embedding fails. Set `fft = FALSE` to reproduce the earlier seeded simulation method.
+- `NatafIntMethod = "Hermite"` uses anySim’s direct Hermite-series inversion, which is especially useful for discrete and mixed marginals. The default `"GH"` method is available with the core package. `"Hermite"`, `"Int"`, and `"MC"` use the optional [anySim package](https://github.com/itsoukal/anySim).
 
 ## References
 

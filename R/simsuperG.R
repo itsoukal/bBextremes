@@ -10,6 +10,12 @@
 #' @param stand If \code{TRUE}, center and scale each Gaussian realization
 #' by its sample mean and standard deviation before applying the marginal
 #' transformation. The default uses the standard normal CDF directly.
+#' @param fft Use FFT-based Gaussian simulation. The default, \code{NULL},
+#' selects FFT for series of at least 2048 observations. The
+#' Durbin--Levinson method is used when the circulant embedding fails or
+#' when \code{fft = FALSE}.
+#' @param ... Additional arguments for \code{NatafInvD()}, such as \code{K}
+#' and \code{M} for the Hermite method.
 #'
 #' @return A list with the Nataf fit (\code{nataf}), Gaussian autocorrelation
 #' (\code{acfz}), and simulated values on the Gaussian (\code{Z}), uniform
@@ -21,16 +27,19 @@
 #' @examples
 #' simsuperG(ACF = 0.6^(0:4), dist = "qnorm", params = list(), polydeg = 1)
 simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "GH",
-                      NoEval = 9, polydeg = 0, stand = 0) {
+                      NoEval = 9, polydeg = 0, stand = 0, fft = NULL, ...) {
   ACF <- validate_acf(ACF, "ACF")
   if (!is_whole_number(n, 1)) stop("n must be a positive integer.")
   if (length(stand) != 1L || !(stand %in% c(FALSE, TRUE))) {
     stop("stand must be TRUE or FALSE.")
   }
+  if (!is.null(fft) && (!is.logical(fft) || length(fft) != 1L || is.na(fft))) {
+    stop("fft must be NULL, TRUE, or FALSE.")
+  }
   nataf <- NatafInvD(targetrho = ACF, fx = dist, fy = dist,
                      paramlistfx = params, paramlistfy = params,
                      NatafIntMethod = NatafIntMethod, NoEval = NoEval,
-                     polydeg = polydeg)
+                     polydeg = polydeg, ...)
   acfz <- nataf$rzEq
   acfz[1L] <- 1
   if (any(!is.finite(acfz))) {
@@ -41,7 +50,15 @@ simsuperG <- function(n = 1, ACF, dist, params, NatafIntMethod = "GH",
       all(acfz == (-1)^(seq_along(acfz) - 1L)))) {
     Z <- acfz %o% rnorm(n)
   } else {
-    Z <- SuperGauss::rnormtz(n = n, acf = acfz, fft = FALSE)
+    if (is.null(fft)) fft <- length(acfz) >= 2048L
+    Z <- tryCatch(
+      SuperGauss::rnormtz(n = n, acf = acfz, fft = fft),
+      error = function(error) {
+        if (!fft || !startsWith(conditionMessage(error),
+                               "toeplitz(acf) does not embed directly")) stop(error)
+        SuperGauss::rnormtz(n = n, acf = acfz, fft = FALSE)
+      }
+    )
   }
   if (any(!is.finite(Z))) {
     stop("The fitted Gaussian ACF could not generate a finite realization.")

@@ -26,28 +26,41 @@ beta_binomial_max_cdf <- function(u, acf, fast) {
   k <- length(acf)
   cdf <- u
   correlations <- rep(NA_real_, length(u))
-  if (k > 1L) {
-    lag <- seq_len(k - 1L)
-    weights <- 2 * (1 - lag / k) / (k - 1)
-    for (i in which(u > 0 & u < 1)) {
-      rho <- sum(weights * acfOT(u[i], acf, fast))
-      # Preserve the limits for exact independence and perfect dependence.
-      rho <- if (abs(rho) < 8 * .Machine$double.eps) 0 else min(rho, 1)
-      correlations[i] <- rho
-      if (rho < 0) {
-        cdf[i] <- NA_real_
-      } else if (rho == 0) {
-        cdf[i] <- u[i]^k
-      } else {
-        # Probability of zero exceedances. Each factor is the conditional
-        # non-exceedance probability after the preceding non-exceedances.
-        exceedance <- (1 - u[i]) * (1 - rho) / (1 - rho + lag * rho)
-        cdf[i] <- exp(log(u[i]) + sum(log1p(-exceedance)))
-      }
-    }
-    if (any(correlations < 0, na.rm = TRUE)) {
-      warning("Negative mean indicator correlations are outside the beta-binomial model. See pcopmax().")
-    }
+  interior <- which(u > 0 & u < 1)
+  if (k == 1L || !length(interior)) return(list(Pnew = cdf, rbbk = correlations))
+  rho <- acf[-1L]
+  if (all(rho == 0)) {
+    correlations[interior] <- 0
+    return(list(Pnew = u^k, rbbk = correlations))
+  }
+  if (all(rho == 1)) {
+    correlations[interior] <- 1
+    return(list(Pnew = cdf, rbbk = correlations))
+  }
+
+  lag <- seq_len(k - 1L)
+  weights <- 2 * (1 - lag / k) / (k - 1)
+  tail <- pmin(u[interior], 1 - u[interior])
+  thresholds <- unique(tail)
+  means <- vapply(thresholds, function(p) {
+    sum(weights * threshold_correlations(p, rho, fast))
+  }, numeric(1))
+  means[abs(means) < 8 * .Machine$double.eps] <- 0
+  correlations[interior] <- pmin(1, means[match(tail, thresholds)])
+
+  independent <- which(correlations == 0)
+  cdf[independent] <- u[independent]^k
+  for (i in which(correlations > 0)) {
+    rho_i <- correlations[i]
+    # Each factor is the probability of another non-exceedance given
+    # the earlier non-exceedances.
+    exceedance <- (1 - u[i]) * (1 - rho_i) / (1 - rho_i + lag * rho_i)
+    cdf[i] <- exp(log(u[i]) + sum(log1p(-exceedance)))
+  }
+  negative <- which(correlations < 0)
+  if (length(negative)) {
+    cdf[negative] <- NA_real_
+    warning("Negative mean indicator correlations are outside the beta-binomial model. See pcopmax().")
   }
   list(Pnew = cdf, rbbk = correlations)
 }

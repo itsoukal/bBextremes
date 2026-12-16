@@ -22,9 +22,8 @@ pAR1 <- function(q, dist, params, rhoz, k) {
   if (k == 1L || rhoz == 1) return(u)
   if (rhoz == 0) return(u^k)
   if (rhoz == -1) return(pmax(0, 2 * u - 1))
-  for (i in which(u > 0 & u < 1)) {
-    joint <- normal_pair_cdf(u[i], rhoz)
-    u[i] <- u[i] * (joint / u[i])^(k - 1)
-  }
+  interior <- which(u > 0 & u < 1)
+  joint <- normal_pair_cdf(u[interior], rhoz)
+  u[interior] <- u[interior] * (joint / u[interior])^(k - 1)
   u
 }

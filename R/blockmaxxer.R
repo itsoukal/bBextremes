@@ -6,6 +6,7 @@
 #' @param fun function to apply (default is max)
 #'
 #' @return A vector with the summary of each block.
+#' @useDynLib bBextremes, .registration = TRUE, .fixes = "C_"
 #' @export
 #'
 #' @examples
@@ -16,6 +17,10 @@ blockmaxxer <- function(x, k, n, fun = max) {
   }
   if (length(x) != as.double(k) * n) {
     stop("The length of x must equal k * n.")
+  }
+  if (n > 0 && identical(fun, base::max) && !is.object(x) &&
+      typeof(x) %in% c("integer", "double")) {
+    return(.Call(C_block_maxima, x, as.double(k)))
   }
   summaries <- rep(NA, n)
   for (i in seq_len(n)) {

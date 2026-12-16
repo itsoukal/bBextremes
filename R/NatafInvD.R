@@ -9,7 +9,9 @@
 #' @param paramlistfy A named list with parameters of the distribution.
 #' @param NoEval Number of points in the calibration grid (default: 19).
 #' @param NatafIntMethod Integration method, one of \code{"GH"}, \code{"Int"},
-#' or \code{"MC"}. The latter two require the optional anySim package.
+#' \code{"MC"}, or \code{"Hermite"}. The last three require the optional anySim
+#' package. The Hermite series directly inverts the correlation curve, so
+#' \code{NoEval} and \code{polydeg} do not apply.
 #' @param polydeg Order of the fitted polynomial. Values from -4 through 0
 #' select the parametric curves for nonnegative targets. For signed targets
 #' with a nonpositive order, the sampled correlation curve is interpolated.
@@ -29,13 +31,24 @@ NatafInvD <- function(targetrho, fx, fy, paramlistfx, paramlistfy,
   if (!is.numeric(targetrho) || any(abs(targetrho) > 1, na.rm = TRUE)) {
     stop("targetrho must contain correlations in [-1, 1].")
   }
+  method <- match.arg(NatafIntMethod, c("GH", "Int", "MC", "Hermite"))
+  if (method != "GH" && !requireNamespace("anySim", quietly = TRUE)) {
+    stop("The Int, MC, and Hermite methods require the optional anySim package.")
+  }
+  if (method == "Hermite") {
+    identical_margins <- identical(fx, fy) && identical(paramlistfx, paramlistfy)
+    active <- which(!is.na(targetrho) & !(identical_margins & targetrho == 1))
+    targets <- if (length(active)) targetrho[active] else 0
+    fit <- anySim::NatafInvD(targets, fx, fy, paramlistfx, paramlistfy,
+                              NatafIntMethod = "Hermite", ...)
+    equivalent <- targetrho
+    if (length(active)) equivalent[active] <- fit$rzEq
+    maximum <- if (identical_margins) 1 else fit$rxRange[2L]
+    return(list(dfnataf = fit$dfnataf, rzEq = equivalent, rxmax = maximum))
+  }
   if (!is_whole_number(polydeg, -4) || !is_whole_number(NoEval, 2) ||
       polydeg >= NoEval) {
     stop("NoEval must be an integer of at least 2 and polydeg an integer from -4 to NoEval - 1.")
-  }
-  method <- match.arg(NatafIntMethod, c("GH", "Int", "MC"))
-  if (method != "GH" && !requireNamespace("anySim", quietly = TRUE)) {
-    stop("The Int and MC methods require the optional anySim package.")
   }
   rmin <- if (any(targetrho < 0, na.rm = TRUE)) -1 else 0
   rmax <- if (rmin == 0 || any(targetrho > 0, na.rm = TRUE)) 1 else 0

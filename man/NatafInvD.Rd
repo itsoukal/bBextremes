@@ -28,7 +28,9 @@ NatafInvD(
 \item{paramlistfy}{A named list with parameters of the distribution.}
 
 \item{NatafIntMethod}{Integration method, one of \code{"GH"}, \code{"Int"},
-or \code{"MC"}. The latter two require the optional anySim package.}
+\code{"MC"}, or \code{"Hermite"}. The last three require the optional anySim
+package. The Hermite series directly inverts the correlation curve, so
+\code{NoEval} and \code{polydeg} do not apply.}
 
 \item{NoEval}{Number of points in the calibration grid (default: 19).}
 

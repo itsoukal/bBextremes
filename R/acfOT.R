@@ -2,7 +2,7 @@
 #'
 #' @param PD Marginal probability of the threshold in \code{[0, 1]}.
 #' @param ACSn Gaussian autocorrelation vector including lag zero.
-#' @param fast Use numerical integration (0), the bivariate normal
+#' @param fast Use vectorized bivariate normal integration (0), the bivariate normal
 #' approximation (1), or the direct Bernoulli correlation approximation (2).
 #'
 #' @return The correlations at positive lags, with one entry per element of
@@ -30,14 +30,18 @@ acfOT <- function(PD, ACSn, fast = 0) {
     stop("PD must be a single probability in [0, 1].")
   }
   if (PD == 0 || PD == 1) return(rep(NA_real_, length(ACSn) - 1L))
-  if (fast == 2) return(Gaussian2binary(PD, ACSn)[-1L])
-  binary_correlations(min(PD, 1 - PD), ACSn[-1L], approximate = fast == 1)
+  threshold_correlations(min(PD, 1 - PD), ACSn[-1L], fast)
 }
 
 validate_fast <- function(fast) {
   if (length(fast) != 1L || !(fast %in% c(0, 1, 2))) {
     stop("fast must be 0, 1, or 2.")
   }
+}
+
+threshold_correlations <- function(p, rho, fast) {
+  if (fast == 2) return(approximate_binary_correlations(p, rho))
+  binary_correlations(p, rho, approximate = fast == 1)
 }
 
 binary_correlations <- function(p, rho, approximate = FALSE) {
@@ -48,7 +52,7 @@ binary_correlations <- function(p, rho, approximate = FALSE) {
   joint <- if (approximate) {
     pbivnorm(qnorm(p), rho[regular])
   } else {
-    vapply(rho[regular], function(r) normal_pair_cdf(p, r), numeric(1))
+    normal_pair_cdf(p, rho[regular])
   }
   correlation <- (joint / p - p) / (1 - p)
   result[regular] <- sign(rho[regular]) * pmax(0, sign(rho[regular]) * correlation)

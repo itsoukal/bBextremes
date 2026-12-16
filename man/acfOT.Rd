@@ -11,7 +11,7 @@ acfOT(PD, ACSn, fast = 0)
 
 \item{ACSn}{Gaussian autocorrelation vector including lag zero.}
 
-\item{fast}{Use numerical integration (0), the bivariate normal
+\item{fast}{Use vectorized bivariate normal integration (0), the bivariate normal
 approximation (1), or the direct Bernoulli correlation approximation (2).}
 }
 \value{

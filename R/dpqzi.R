@@ -39,8 +39,10 @@ dzi <- function(x, Distr, p0, ...) {
   y[is.na(x)] <- x[is.na(x)]
   y[which(x == 0)] <- p0
   positive <- which(x > 0)
-  for (i in positive) {
-    if (p0 < 1) y[i] <- (1 - p0) * Distr(x[i], ...)
+  if (length(positive) && p0 < 1) {
+    density <- zi_eval(x[positive], Distr,
+                       list(dgamma, dexp, dweibull, dlnorm, dunif), ...)
+    y[positive] <- (1 - p0) * density
   }
   y
 }
@@ -54,8 +56,12 @@ pzi <- function(q, Distr, p0, ...) {
   y[is.na(q)] <- q[is.na(q)]
   y[which(q == 0)] <- p0
   positive <- which(q > 0)
-  for (i in positive) {
-    y[i] <- if (p0 == 1) 1 else p0 + (1 - p0) * Distr(q[i], ...)
+  if (p0 == 1) {
+    y[positive] <- 1
+  } else if (length(positive)) {
+    cdf <- zi_eval(q[positive], Distr,
+                   list(pgamma, pexp, pweibull, plnorm, punif), ...)
+    y[positive] <- p0 + (1 - p0) * cdf
   }
   y
 }
@@ -72,8 +78,10 @@ qzi <- function(p, Distr, p0, ...) {
     y[invalid] <- NaN
     warning("NaNs produced")
   }
-  for (i in which((p > p0 | (p == 0 & p0 == 0)) & p <= 1)) {
-    y[i] <- Distr((p[i] - p0) / (1 - p0), ...)
+  wet <- which((p > p0 | (p == 0 & p0 == 0)) & p <= 1)
+  if (length(wet)) {
+    y[wet] <- zi_eval((p[wet] - p0) / (1 - p0), Distr,
+                      list(qgamma, qexp, qweibull, qlnorm, qunif), ...)
   }
   y
 }
@@ -91,4 +99,18 @@ validate_p0 <- function(p0) {
       !is.finite(p0) || p0 < 0 || p0 > 1) {
     stop("p0 must be a single probability in [0, 1].")
   }
+}
+
+zi_eval <- function(x, Distr, vectorized, ...) {
+  # Batch known vector-capable marginals with scalar parameters. Custom
+  # callbacks continue to receive one value at a time.
+  if (any(vapply(vectorized, identical, logical(1), y = Distr)) &&
+      all(lengths(list(...)) == 1L)) {
+    return(Distr(x, ...))
+  }
+  result <- numeric(length(x))
+  for (i in seq_along(x)) {
+    result[i] <- Distr(x[i], ...)
+  }
+  result
 }

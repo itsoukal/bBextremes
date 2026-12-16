@@ -1,0 +1,79 @@
+#define R_NO_REMAP
+#include <R.h>
+#include <Rinternals.h>
+#include <R_ext/Rdynload.h>
+#include <R_ext/Utils.h>
+#include <R_ext/Visibility.h>
+
+namespace {
+
+void integer_maxima(const int* values, int* maxima, R_xlen_t blocks, R_xlen_t size) {
+    for (R_xlen_t i = 0; i < blocks; ++i) {
+        if (i % 16384 == 0) R_CheckUserInterrupt();
+        const int* block = values + i * size;
+        int maximum = block[0];
+        for (R_xlen_t j = 1; j < size && maximum != NA_INTEGER; ++j) {
+            const int value = block[j];
+            if (value == NA_INTEGER || value > maximum) maximum = value;
+        }
+        maxima[i] = maximum;
+    }
+}
+
+void real_maxima(const double* values, double* maxima, R_xlen_t blocks, R_xlen_t size) {
+    for (R_xlen_t i = 0; i < blocks; ++i) {
+        if (i % 16384 == 0) R_CheckUserInterrupt();
+        const double* block = values + i * size;
+        double maximum = block[0];
+        if (!R_IsNA(maximum)) {
+            for (R_xlen_t j = 1; j < size; ++j) {
+                const double value = block[j];
+                if (ISNAN(value)) {
+                    maximum = value;
+                    if (R_IsNA(value)) break;
+                } else if (value > maximum) {
+                    maximum = value;
+                }
+            }
+        }
+        maxima[i] = maximum;
+    }
+}
+
+SEXP block_maxima(SEXP x, SEXP block_size) {
+    const int type = TYPEOF(x);
+    if (type != INTSXP && type != REALSXP) {
+        Rf_error("x must be an integer or double vector.");
+    }
+    const R_xlen_t length = XLENGTH(x);
+    const double input_size = Rf_asReal(block_size);
+    if (!R_FINITE(input_size) || input_size < 1 || input_size > length) {
+        Rf_error("Invalid block length.");
+    }
+    const R_xlen_t size = static_cast<R_xlen_t>(input_size);
+    if (size != input_size || length % size != 0) {
+        Rf_error("The length of x must be a multiple of the block length.");
+    }
+    const R_xlen_t blocks = length / size;
+    SEXP result = PROTECT(Rf_allocVector(type, blocks));
+    if (type == INTSXP) {
+        integer_maxima(INTEGER(x), INTEGER(result), blocks, size);
+    } else {
+        real_maxima(REAL(x), REAL(result), blocks, size);
+    }
+    UNPROTECT(1);
+    return result;
+}
+
+const R_CallMethodDef call_methods[] = {
+    {"block_maxima", reinterpret_cast<DL_FUNC>(&block_maxima), 2},
+    {NULL, NULL, 0}
+};
+
+} // namespace
+
+extern "C" void attribute_visible R_init_bBextremes(DllInfo* dll) {
+    R_registerRoutines(dll, NULL, call_methods, NULL, NULL);
+    R_useDynamicSymbols(dll, FALSE);
+    R_forceSymbols(dll, TRUE);
+}

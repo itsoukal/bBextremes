@@ -12,7 +12,9 @@ simsuperG(
   NatafIntMethod = "GH",
   NoEval = 9,
   polydeg = 0,
-  stand = 0
+  stand = 0,
+  fft = NULL,
+  ...
 )
 }
 \arguments{
@@ -33,6 +35,14 @@ simsuperG(
 \item{stand}{If \code{TRUE}, center and scale each Gaussian realization
 by its sample mean and standard deviation before applying the marginal
 transformation. The default uses the standard normal CDF directly.}
+
+\item{fft}{Use FFT-based Gaussian simulation. The default, \code{NULL},
+selects FFT for series of at least 2048 observations. The
+Durbin--Levinson method is used when the circulant embedding fails or
+when \code{fft = FALSE}.}
+
+\item{...}{Additional arguments for \code{NatafInvD()}, such as \code{K}
+and \code{M} for the Hermite method.}
 }
 \value{
 A list with the Nataf fit (\code{nataf}), Gaussian autocorrelation
